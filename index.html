@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ana's Emerald B&B</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Lato:wght@300;400;700&family=Satisfy&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- HEADER -->
+  <header id="header">
+    <h1>Ana's Emerald B&B</h1>
+    <span class="hd-pill" id="hd-day">Day 1</span>
+    <span class="hd-pill" id="hd-season">☀️ Summer</span>
+    <span class="hd-pill" id="hd-weather">Sunny</span>
+    <button id="btn-next-day">🌅 Next Day</button>
+  </header>
+
+  <!-- LOG SIDEBAR -->
+  <aside id="sidebar-log">
+    <div id="log-head">Today's Events</div>
+    <div id="log-entries"></div>
+  </aside>
+
+  <!-- VENUE -->
+  <main id="venue">
+    <nav id="venue-tabs">
+      <button class="vtab active" data-tab="guests">👥 Guests</button>
+      <button class="vtab" data-tab="rooms">🛏 Rooms</button>
+      <button class="vtab" data-tab="events">🎉 Events</button>
+      <button class="vtab" data-tab="pantry">🥚 Pantry</button>
+      <button class="vtab" data-tab="purchase">🛒 Purchase</button>
+      <button class="vtab" data-tab="finances">💰 Finances</button>
+    </nav>
+
+    <div id="venue-body">
+
+      <!-- GUESTS -->
+      <div class="tab-panel active" id="tab-guests">
+        <div id="guests-grid"></div>
+      </div>
+
+      <!-- ROOMS -->
+      <div class="tab-panel" id="tab-rooms">
+        <div id="rooms-grid"></div>
+      </div>
+
+      <!-- EVENTS -->
+      <div class="tab-panel" id="tab-events">
+        <div id="events-grid"></div>
+      </div>
+
+      <!-- PANTRY -->
+      <div class="tab-panel" id="tab-pantry">
+        <div class="pantry-header-row">
+          <h2>Pantry &amp; Supplies</h2>
+          <button id="btn-reorder-all">📦 Reorder All Low Items</button>
+        </div>
+        <div id="pantry-grid"></div>
+      </div>
+
+      <!-- PURCHASE -->
+      <div class="tab-panel" id="tab-purchase">
+        <div class="purchase-section">
+          <div class="purchase-section-title">🏗 Facility Upgrades</div>
+          <div class="purchase-grid" id="upgrades-grid"></div>
+        </div>
+        <div class="purchase-section">
+          <div class="purchase-section-title">🛎 Services</div>
+          <div class="purchase-grid" id="services-grid"></div>
+        </div>
+        <div class="purchase-section">
+          <div class="purchase-section-title">🏠 Room Expansions</div>
+          <div class="purchase-grid" id="rooms-expand-grid"></div>
+        </div>
+      </div>
+
+      <!-- FINANCES -->
+      <div class="tab-panel" id="tab-finances">
+        <div id="finances-panel">
+          <div class="fin-sec">
+            <h3>Balance</h3>
+            <div class="fin-row"><span class="fin-label">Bank balance</span><span class="fin-val big" id="fin-balance">R$ 0</span></div>
+            <div class="fin-row"><span class="fin-label">Revenue this week</span><span class="fin-val" id="fin-revenue">R$ 0</span></div>
+            <div class="fin-row"><span class="fin-label">Daily expenses</span><span class="fin-val neg" id="fin-expenses">–R$ 0</span></div>
+          </div>
+          <div class="fin-sec">
+            <h3>Reputation &amp; Occupancy</h3>
+            <div class="fin-row"><span class="fin-label">Star rating</span><span class="rep-stars" id="fin-rep">⭐⭐⭐</span></div>
+            <div class="fin-row"><span class="fin-label">Occupancy</span><span class="fin-val" id="fin-occ">0%</span></div>
+          </div>
+          <div class="fin-sec">
+            <h3>All-time Stats</h3>
+            <div class="fin-row"><span class="fin-label">Total guests hosted</span><span class="fin-val" id="fin-total-guests">0</span></div>
+            <div class="fin-row"><span class="fin-label">Total revenue earned</span><span class="fin-val" id="fin-total-revenue">R$ 0</span></div>
+            <div class="fin-row"><span class="fin-label">Events hosted</span><span class="fin-val" id="fin-events">0</span></div>
+          </div>
+          <div class="fin-sec">
+            <h3>Facilities</h3>
+            <div class="fac-row"><span class="fac-name">Cleanliness</span><div class="fac-bar"><div class="fac-fill" id="fac-clean" style="width:85%"></div></div><span class="fac-pct" id="fac-clean-p">85%</span></div>
+            <div class="fac-row"><span class="fac-name">Comfort</span><div class="fac-bar"><div class="fac-fill" id="fac-comfort" style="width:70%"></div></div><span class="fac-pct" id="fac-comfort-p">70%</span></div>
+            <div class="fac-row"><span class="fac-name">Amenities</span><div class="fac-bar"><div class="fac-fill" id="fac-amenities" style="width:60%"></div></div><span class="fac-pct" id="fac-amenities-p">60%</span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- ANA SIDEBAR -->
+  <aside id="sidebar-ana">
+    <div id="ana-portrait-area">
+      <div id="ana-portrait">
+        <img id="ana-img" src="attached_assets/Ana-neutral_1.png" alt="Ana">
+        <div id="ana-mood-badge">😊</div>
+      </div>
+      <div id="ana-name">Ana</div>
+      <div id="ana-stats">
+        <div class="ast"><span class="ast-label">Mood</span><div class="ast-bar"><div class="ast-fill f-mood" id="bar-mood" style="width:75%"></div></div><span class="ast-val" id="val-mood">75</span></div>
+        <div class="ast"><span class="ast-label">Energy</span><div class="ast-bar"><div class="ast-fill f-energy" id="bar-energy" style="width:100%"></div></div><span class="ast-val" id="val-energy">100</span></div>
+        <div class="ast"><span class="ast-label">Stress</span><div class="ast-bar"><div class="ast-fill f-stress" id="bar-stress" style="width:0%"></div></div><span class="ast-val" id="val-stress">0</span></div>
+      </div>
+    </div>
+    <div id="ana-dialogue-area">
+      <div class="ana-bubble" id="ana-bubble">Bom dia! Welcome to our B&amp;B. I'm so glad you're here to help me run this place. 🌿</div>
+    </div>
+    <div id="ana-actions">
+      <button class="ana-act-btn" id="btn-chat"><span class="i">💬</span> Chat with Ana</button>
+      <button class="ana-act-btn" id="btn-activity"><span class="i">🌿</span> Ana's Activities</button>
+      <button class="ana-act-btn" id="btn-rest"><span class="i">🛁</span> Give Ana a rest day</button>
+    </div>
+  </aside>
+
+</div>
+
+<!-- MODAL -->
+<div id="modal-overlay">
+  <div id="modal-box">
+    <div id="modal-hd"><span id="modal-title">Modal</span><button id="modal-close">✕</button></div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<!-- DAY BANNER -->
+<div id="day-banner"><h2 id="banner-h">Day 2</h2><p id="banner-p">A new morning at the B&B…</p></div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<!-- SCRIPTS — order matters -->
+<script src="js/data.js"></script>
+<script src="js/state.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/ana.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/render.js"></script>
+<script>
+/* ── MAIN ── */
+document.getElementById('btn-next-day').addEventListener('click', () => {
+  const arrivals = advanceDay();
+  anaSpeak(anaDayLine());
+  renderAll();
+
+  const n = activeGuests().length;
+  showDayBanner('Day ' + STATE.day,
+    arrivals > 0
+      ? `${arrivals} new arrival${arrivals > 1 ? 's' : ''} · ${n} guest${n !== 1 ? 's' : ''} total`
+      : `${n} guest${n !== 1 ? 's' : ''} · ${STATE.weather}`
+  );
+
+  // Show challenge modal if one appeared
+  if (STATE.activeChallenge) {
+    setTimeout(() => showChallengeModal(), 600);
+  }
+});
+
+document.getElementById('btn-chat').addEventListener('click', openChat);
+document.getElementById('btn-activity').addEventListener('click', openActivities);
+document.getElementById('btn-rest').addEventListener('click', () => {
+  if (giveRestDay()) {
+    anaSpeak('Oh, thank you. I had tea, sat in the hammock, watched a hummingbird for a while... I needed that more than I realised. 🌿');
+    showToast('Ana had a lovely rest day 🌿');
+    renderAll();
+  }
+});
+document.getElementById('modal-close').addEventListener('click', closeModal);
+document.getElementById('modal-overlay').addEventListener('click', e => {
+  if (e.target.id === 'modal-overlay') closeModal();
+});
+
+initTabs();
+
+/* ── INIT ── */
+function init() {
+  initPantry();
+  STATE.guests.push(createGuest('culture'));
+  STATE.guests.push(createGuest('budget'));
+  addLog('Welcome to Ana\'s Emerald B&B! 🌿', 'good');
+  addLog('Two guests have arrived for opening day.', 'good');
+  renderAll();
+}
+
+init();
+</script>
+</body>
+</html>
