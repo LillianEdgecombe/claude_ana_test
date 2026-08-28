@@ -38,13 +38,17 @@ function moodBadge(mood, stress) {
 }
 
 function updateAnaSidebar() {
-  const { mood, energy, stress } = STATE.ana;
+  const { mood, energy, stress, trust } = STATE.ana;
   document.getElementById('bar-mood').style.width    = mood + '%';
   document.getElementById('bar-energy').style.width  = energy + '%';
   document.getElementById('bar-stress').style.width  = stress + '%';
+  const bt = document.getElementById('bar-trust');
+  if (bt) bt.style.width = (trust || 0) + '%';
   document.getElementById('val-mood').textContent    = mood;
   document.getElementById('val-energy').textContent  = energy;
   document.getElementById('val-stress').textContent  = stress;
+  const vt = document.getElementById('val-trust');
+  if (vt) vt.textContent = trust || 0;
   document.getElementById('ana-mood-badge').textContent = moodBadge(mood, stress);
   setAnaSprite(spriteStateFromStats(mood, stress));
 }

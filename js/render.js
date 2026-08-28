@@ -6,9 +6,39 @@ function renderAll() {
   updateHeader();
   updateAnaSidebar();
   renderFinances();
+  if (typeof updateAchievementBadge === 'function') updateAchievementBadge();
   // Re-render whichever tab is active
   const active = document.querySelector('.vtab.active');
   if (active) renderTab(active.dataset.tab);
+}
+
+function renderTab(name) {
+  if (name === 'guests')   renderGuests();
+  if (name === 'rooms')    renderRooms();
+  if (name === 'map')      renderMap();
+  if (name === 'finances') renderFinances();
+  if (name === 'pantry')   renderPantry();
+  if (name === 'events')   renderEvents();
+  if (name === 'purchase') renderPurchase();
+}
+
+let placementMode = null; // { type: 'room'|'facility', id, cost, def, footprint:{w,h} }
+
+function startPlacementMode(type, id, cost, def) {
+  const footprint = def.footprint || { w:1, h:1 };
+  placementMode = { type, id, cost, def, footprint };
+  
+  // Switch to map tab
+  document.querySelectorAll('.vtab').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  const mapBtn = document.querySelector('.vtab[data-tab="map"]');
+  if (mapBtn) mapBtn.classList.add('active');
+  document.getElementById('tab-map').classList.add('active');
+  
+  renderTab('map');
+  const tiles = footprint.w * footprint.h;
+  const free  = freeTileCount();
+  showToast(`Select a map tile to place ${def.name} (needs ${tiles} tile${tiles > 1 ? 's' : ''} — ${free} free)`);
 }
 
 /* ── HEADER ──────────────────────────────────────────── */
@@ -160,6 +190,175 @@ function renderRooms() {
   });
 }
 
+/* ── MAP ───────────────────────────────────────────── */
+function renderMap() {
+  const grid = document.getElementById('map-grid');
+  if (!grid) return;
+
+  const COLS = STATE.mapCols || 6;
+  const ROWS = STATE.mapRows || 5;
+
+  // Space usage bar — inject/update above the grid
+  let spaceBar = document.getElementById('map-space-bar');
+  if (!spaceBar) {
+    spaceBar = document.createElement('div');
+    spaceBar.id = 'map-space-bar';
+    grid.parentElement.insertBefore(spaceBar, grid);
+  }
+  const used  = usedTiles();
+  const total = totalMapTiles();
+  const free  = total - used;
+  const pct   = Math.round(used / total * 100);
+  const barCol = pct > 85 ? 'var(--danger)' : pct > 65 ? 'var(--honey)' : 'var(--leaf)';
+  spaceBar.innerHTML = `
+    <div class="map-space-info">
+      <span class="map-space-label">🗺️ <strong>${free} tile${free !== 1 ? 's' : ''} free</strong> &nbsp;···&nbsp; ${used} / ${total} used &nbsp;···&nbsp; Map&nbsp;${COLS}×${ROWS}</span>
+      <div class="map-space-track"><div class="map-space-fill" style="width:${pct}%;background:${barCol}"></div></div>
+    </div>`;
+
+  grid.innerHTML = '';
+  grid.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
+
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const key  = `${x},${y}`;
+      const cell = STATE.map[key];
+      const tile = document.createElement('div');
+      tile.dataset.pos = key; // needed for hover preview lookups
+
+      if (cell) {
+        // ── OCCUPIED TILE ─────────────────────────────
+        if (cell.type === 'extension') {
+          // Non-root tile of a multi-tile facility — show a ghost icon
+          const upDef = UPGRADES_DEF.find(u => u.id === cell.parentId);
+          tile.className = 'map-tile map-tile--extension';
+          tile.title = upDef ? `Part of ${upDef.name}` : 'Extension';
+          tile.innerHTML = `<div class="mt-icon mt-icon--ext">${upDef?.icon || '·'}</div>`;
+
+        } else if (cell.type === 'room') {
+          const roomObj = STATE.rooms.find(r => r.id === cell.id);
+          const roomDef = roomObj ? ROOM_TYPES[roomObj.type] : null;
+          const guest   = roomObj ? STATE.guests.find(g => g.active && g.roomId === roomObj.id) : null;
+          const icon    = roomDef ? roomDef.icon : '🛏';
+          tile.className = 'map-tile map-tile--room' + (guest ? ' occupied' : ' vacant');
+          tile.innerHTML = `
+            <div class="mt-icon">${icon}</div>
+            <div class="mt-label">Room ${cell.id}</div>
+            <div class="mt-sub">${guest ? `${GT[guest.type].icon} ${guest.sat}%` : 'Vacant'}</div>`;
+
+        } else if (cell.type === 'facility') {
+          const upDef  = UPGRADES_DEF.find(u => u.id === cell.id);
+          const icon   = upDef ? upDef.icon : '🏗';
+          const label  = upDef ? upDef.name : cell.id;
+          tile.className = 'map-tile map-tile--facility';
+          tile.innerHTML = `
+            <div class="mt-icon">${icon}</div>
+            <div class="mt-label">${label}</div>
+            <div class="mt-sub">Facility</div>`;
+          tile.title = 'Click to remove from map';
+          tile.addEventListener('click', () => {
+            if (confirm(`Remove ${label} from this map tile? (The upgrade stays purchased.)`)) {
+              delete STATE.map[key];
+              // Remove any extension tiles belonging to this root
+              Object.keys(STATE.map).forEach(k => {
+                if (STATE.map[k]?.type === 'extension' && STATE.map[k]?.root === key) {
+                  delete STATE.map[k];
+                }
+              });
+              saveGame();
+              renderMap();
+            }
+          });
+        }
+
+      } else {
+        // ── EMPTY TILE ───────────────────────────────
+        if (placementMode) {
+          const fp        = placementMode.footprint;
+          const positions = getTilePositions(x, y, fp);
+          const isValid   = canPlaceAt(x, y, fp);
+
+          tile.className = 'map-tile map-tile--empty map-tile--placeable';
+          tile.title = isValid
+            ? `Place ${placementMode.def.name} here`
+            : 'Not enough contiguous space at this position';
+          tile.innerHTML = `<div class="mt-icon">${isValid ? '＋' : '×'}</div><div class="mt-label">${isValid ? 'Place here' : 'No space'}</div>`;
+
+          // Multi-tile hover preview
+          tile.addEventListener('mouseenter', () => {
+            document.querySelectorAll('.map-tile--hover-preview,.map-tile--hover-invalid')
+              .forEach(el => el.classList.remove('map-tile--hover-preview', 'map-tile--hover-invalid'));
+            const valid = canPlaceAt(x, y, fp);
+            positions.forEach(({x:tx, y:ty}) => {
+              const el = document.querySelector(`[data-pos="${tx},${ty}"]`);
+              if (el) el.classList.add(valid ? 'map-tile--hover-preview' : 'map-tile--hover-invalid');
+            });
+          });
+          tile.addEventListener('mouseleave', () => {
+            document.querySelectorAll('.map-tile--hover-preview,.map-tile--hover-invalid')
+              .forEach(el => el.classList.remove('map-tile--hover-preview', 'map-tile--hover-invalid'));
+          });
+
+          tile.addEventListener('click', () => {
+            if (STATE.bank < placementMode.cost) { showToast('Not enough funds!'); return; }
+            if (!canPlaceAt(x, y, fp)) {
+              showToast('Not enough contiguous space here. Try a different tile or buy more land.');
+              return;
+            }
+            STATE.bank -= placementMode.cost;
+
+            if (placementMode.type === 'room') {
+              const exp = ROOM_EXPANSIONS.find(e => e.id === placementMode.id);
+              if (exp) {
+                const newId  = STATE.rooms.length + 1;
+                const newRoom = { id: newId, type: exp.roomType, expansionId: exp.id, x, y };
+                STATE.rooms.push(newRoom);
+                STATE.map[key] = { type: 'room', id: newId };
+                addLog(`Built ${exp.name} (Room ${newId}) 🏗`, 'good');
+              }
+            } else {
+              // Facility: place root tile + extension tiles
+              STATE.map[key] = { type: 'facility', id: placementMode.id };
+              STATE.upgrades[placementMode.id] = true;
+              positions.slice(1).forEach(({x:tx, y:ty}) => {
+                STATE.map[`${tx},${ty}`] = { type: 'extension', parentId: placementMode.id, root: key };
+              });
+              addLog(`Placed ${placementMode.def.name} on the map 🏗`, 'good');
+            }
+
+            placementMode = null;
+            showToast('Placed! 🎉');
+            saveGame();
+            renderAll();
+          });
+
+        } else {
+          tile.className = 'map-tile map-tile--empty';
+          tile.innerHTML = `<div class="mt-icon">·</div>`;
+        }
+      }
+
+      grid.appendChild(tile);
+    }
+  }
+
+  // Update instructions banner
+  const instrEl = document.getElementById('map-instructions');
+  if (instrEl) {
+    if (placementMode) {
+      const fp    = placementMode.footprint;
+      const tiles = fp.w * fp.h;
+      instrEl.innerHTML = `<strong>Placement mode:</strong> Click a valid tile (shown with +) to place <strong>${placementMode.def.icon} ${placementMode.def.name}</strong> — needs ${tiles} tile${tiles>1?'s':''} &nbsp;<button id="map-cancel-place" style="font-size:.75rem;padding:2px 10px;cursor:pointer;border:1px solid var(--danger);background:none;color:var(--danger);border-radius:var(--rpill);">Cancel</button>`;
+      document.getElementById('map-cancel-place')?.addEventListener('click', () => {
+        placementMode = null;
+        renderMap();
+      });
+    } else {
+      instrEl.textContent = 'Your B&B layout map. Rooms show guest happiness; facilities show their bonus. Buy land in the Purchase tab to unlock more space.';
+    }
+  }
+}
+
 /* ── FINANCES ────────────────────────────────────────── */
 function renderFinances() {
   const el = id => document.getElementById(id);
@@ -218,6 +417,9 @@ function renderPantry() {
   if (reorderAllBtn) {
     reorderAllBtn.onclick = () => { reorderAll(); renderPantry(); renderFinances(); };
   }
+
+  // Render the kitchen cooktop
+  renderRecipes();
 }
 
 /* ── EVENTS ──────────────────────────────────────────── */
@@ -228,7 +430,24 @@ function renderEvents() {
 
   EVENTS_DEF.forEach(ev => {
     const coolLeft = STATE.eventCooldowns[ev.id] || 0;
-    const canHost  = STATE.bank >= ev.cost && STATE.ana.energy >= ev.energyCost
+
+    // Calculate seasonal modifiers
+    let costMod = 1.0;
+    let satAdd = 0;
+    let festivalLabel = "";
+    const curSeason = SEASONS[STATE.season % 4];
+    if (ev.id === 'samba_night' && curSeason === '☀️ Summer') {
+      costMod = 0.7;
+      satAdd = 10;
+      festivalLabel = " (Carnival 30% off!)";
+    } else if (ev.id === 'folklore' && curSeason === '❄️ Winter') {
+      costMod = 0.7;
+      satAdd = 12;
+      festivalLabel = " (Festa Junina 30% off!)";
+    }
+
+    const finalCost = Math.round(ev.cost * costMod);
+    const canHost  = STATE.bank >= finalCost && STATE.ana.energy >= ev.energyCost
                      && n >= ev.guestMin && coolLeft === 0;
 
     const card = document.createElement('div');
@@ -238,14 +457,15 @@ function renderEvents() {
       <div class="ev-name">${ev.name}</div>
       <div class="ev-desc">${ev.desc}</div>
       <div class="ev-meta">
-        <span class="ev-cost">💰 ${fmtR(ev.cost)}</span>
+        <span class="ev-cost" style="${costMod < 1 ? 'color:var(--leaf);font-weight:bold;' : ''}">💰 ${fmtR(finalCost)}${festivalLabel}</span>
         <span class="ev-energy">⚡ –${ev.energyCost} energy</span>
         <span class="ev-guests">👥 min. ${ev.guestMin} guest${ev.guestMin > 1 ? 's' : ''}</span>
       </div>
       <div class="ev-effects">
-        ${Object.entries(ev.satBonus).map(([type, val]) =>
-          `<span class="ev-effect">${type === 'all' ? '🎉 All' : GT[type]?.icon || type} +${val} sat</span>`
-        ).join('')}
+        ${Object.entries(ev.satBonus).map(([type, val]) => {
+          const finalVal = val + satAdd;
+          return `<span class="ev-effect">${type === 'all' ? '🎉 All' : GT[type]?.icon || type} +${finalVal} sat</span>`;
+        }).join('')}
         ${ev.reputationBoost ? `<span class="ev-effect">⭐ +${(ev.reputationBoost * 100).toFixed(0)} rep</span>` : ''}
       </div>
       ${ev.consumables ? `<div class="ev-consumes">🛒 Uses: ${Object.entries(ev.consumables).map(([k,v])=>`${CONSUMABLES_DEF[k].icon}×${v}`).join(' ')}</div>` : ''}
@@ -267,6 +487,31 @@ function renderEvents() {
 
 /* ── PURCHASE (upgrades, services, rooms) ─────────────── */
 function renderPurchase() {
+  // Staff
+  const staffGrid = document.getElementById('staff-grid');
+  if (staffGrid) {
+    staffGrid.innerHTML = '';
+    STAFF_DEF.forEach(st => {
+      const active = STATE.staff && STATE.staff[st.id] || false;
+      const card = document.createElement('div');
+      card.className = 'up-card' + (active ? ' owned' : '');
+      card.innerHTML = `
+        <div class="up-icon">${st.icon}</div>
+        <div class="up-name">${st.name}${active ? ' ✅' : ''}</div>
+        <div class="up-desc">${st.desc}</div>
+        <div class="up-cost">${active ? 'Active' : fmtR(st.dailyCost) + '/day'}</div>
+        <div class="up-effect">${st.effect}</div>
+        <button class="up-btn" style="${active ? 'background:var(--terracotta);color:#fff;cursor:pointer;' : 'background:var(--emerald);color:#fff;cursor:pointer;'}" >
+          ${active ? 'Dismiss Staff ❌' : 'Hire Staff 👥'}
+        </button>`;
+      card.querySelector('button').addEventListener('click', () => {
+        toggleHireStaff(st.id);
+        renderAll();
+      });
+      staffGrid.appendChild(card);
+    });
+  }
+
   // Upgrades
   const upgGrid = document.getElementById('upgrades-grid');
   upgGrid.innerHTML = '';
@@ -280,13 +525,17 @@ function renderPurchase() {
       <div class="up-name">${up.name}${owned ? ' ✅' : ''}</div>
       <div class="up-desc">${up.desc}</div>
       <div class="up-cost">${owned ? 'Installed' : fmtR(up.cost)}</div>
-      <div class="up-effect">${up.effect}</div>
+      <div class="up-effect">${up.effect}${up.footprint ? ` &nbsp;<span class="up-footprint">🗺️ ${up.footprint.w * up.footprint.h} tiles</span>` : ''}</div>
       <button class="up-btn ${owned ? 'done' : canBuy ? 'buy' : 'no'}" ${owned || !canBuy ? 'disabled' : ''}>
-        ${owned ? 'Installed ✔' : canBuy ? 'Purchase' : 'Can\'t afford yet'}
+        ${owned ? 'Installed ✔' : canBuy ? (up.isPlaceable ? 'Place on Map' : 'Purchase') : 'Can\'t afford yet'}
       </button>`;
     card.querySelector('button').addEventListener('click', () => {
-      purchaseUpgrade(up.id);
-      renderAll();
+      if (up.isPlaceable) {
+        startPlacementMode('facility', up.id, up.cost, up);
+      } else {
+        purchaseUpgrade(up.id);
+        renderAll();
+      }
     });
     upgGrid.appendChild(card);
   });
@@ -329,13 +578,12 @@ function renderPurchase() {
       <div class="up-name">${exp.name}${owned ? ' ✅' : ''}</div>
       <div class="up-desc">${exp.desc}</div>
       <div class="up-cost">${owned ? 'Built' : fmtR(exp.cost)}</div>
-      <div class="up-effect">${roomTypeDef.desc} · Rate: ×${roomTypeDef.basePay}</div>
+      <div class="up-effect">${roomTypeDef.desc} · Rate: ×${roomTypeDef.basePay} &nbsp;<span class="up-footprint">🗺️ 1 tile</span></div>
       <button class="up-btn ${owned ? 'done' : canBuy ? 'buy' : 'no'}" ${owned || !canBuy ? 'disabled' : ''}>
-        ${owned ? 'Built ✔' : canBuy ? 'Build' : 'Can\'t afford yet'}
+        ${owned ? 'Built ✔' : canBuy ? 'Place on Map' : "Can't afford yet"}
       </button>`;
     card.querySelector('button').addEventListener('click', () => {
-      purchaseRoomExpansion(exp.id);
-      renderAll();
+      startPlacementMode('room', exp.id, exp.cost, exp);
     });
     rmGrid.appendChild(card);
   });
@@ -425,3 +673,93 @@ function showChatReply(topic) {
   resp.appendChild(repliesDiv);
   body.appendChild(resp);
 }
+
+/* ── RECIPES / KITCHEN COOKTOP ───────────────────────── */
+function renderRecipes() {
+  const grid = document.getElementById('recipes-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  // Show kitchen inventory summary
+  const kitchenDisplay = document.getElementById('kitchen-inventory-display');
+  if (kitchenDisplay) {
+    const inv = STATE.kitchenInventory || {};
+    const items = RECIPES_DEF.filter(r => (inv[r.id] || 0) > 0);
+    kitchenDisplay.textContent = items.length
+      ? items.map(r => `${r.icon} ${r.name} ×${inv[r.id]}`).join('  ·  ')
+      : 'Kitchen is empty — cook something!';
+  }
+
+  RECIPES_DEF.forEach(recipe => {
+    const inv = STATE.kitchenInventory || {};
+    const hasCooked = (inv[recipe.id] || 0) > 0;
+    const canCook = Object.entries(recipe.ingredients).every(([k, qty]) => (STATE.pantry[k] || 0) >= qty);
+    const hasGuests = activeGuests().length > 0;
+
+    const card = document.createElement('div');
+    card.className = 'up-card' + (hasCooked ? ' owned' : '');
+    card.innerHTML = `
+      <div class="up-icon">${recipe.icon}</div>
+      <div class="up-name">${recipe.name}</div>
+      <div class="up-desc">${recipe.desc}</div>
+      <div class="up-cost" style="color:var(--sepia)">
+        Uses: ${Object.entries(recipe.ingredients).map(([k,v]) => `${CONSUMABLES_DEF[k].icon}×${v}`).join(' + ')}
+      </div>
+      <div class="up-effect">+${recipe.satBonus} sat to guests · Loved by: ${recipe.preferredTypes.map(t => GT[t]?.icon || t).join(' ')}</div>
+      ${hasCooked ? `<div class="gc-req-done" style="margin:0">✅ Ready to serve (×${inv[recipe.id]})</div>` : ''}
+      <div style="display:flex;gap:var(--s2);margin-top:auto">
+        <button class="up-btn ${canCook ? 'buy' : 'no'}" ${!canCook ? 'disabled' : ''} data-action="cook">
+          ${canCook ? '🍳 Cook' : 'Not enough supplies'}
+        </button>
+        ${hasCooked ? `<button class="up-btn" style="background:var(--terracotta);color:#fff;cursor:pointer;" data-action="serve" ${!hasGuests ? 'disabled' : ''}>
+          🍽️ Serve
+        </button>` : ''}
+      </div>`;
+
+    card.querySelector('[data-action="cook"]')?.addEventListener('click', () => {
+      if (cookDish(recipe)) { renderPantry(); renderFinances(); }
+    });
+    card.querySelector('[data-action="serve"]')?.addEventListener('click', () => {
+      if (serveDish(recipe)) { renderPantry(); renderAll(); }
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+/* ── ACHIEVEMENTS MODAL ──────────────────────────────── */
+function openAchievements() {
+  openModal('🏆 Achievements', body => {
+    const unlocked = STATE.achievements || [];
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:var(--s3)';
+
+    ACHIEVEMENTS_DEF.forEach(ach => {
+      const done = unlocked.includes(ach.id);
+      const row = document.createElement('div');
+      row.style.cssText = `display:flex;align-items:flex-start;gap:var(--s4);padding:var(--s4) var(--s5);
+        border-radius:var(--r3);border:1.5px solid ${done ? 'var(--leaf)' : 'var(--sand)'};
+        background:${done ? 'rgba(64,145,108,.08)' : 'var(--linen)'};transition:all 180ms var(--ease)`;
+      row.innerHTML = `
+        <div style="font-size:2rem;flex-shrink:0">${ach.icon}</div>
+        <div style="flex:1">
+          <div style="font-family:var(--serif);font-weight:600;font-size:.95rem;color:${done ? 'var(--forest)' : 'var(--sepia)'}">
+            ${ach.name} ${done ? '✅' : '🔒'}
+          </div>
+          <div style="font-size:.78rem;color:var(--faded);margin-top:2px">${ach.desc}</div>
+          ${done ? `<div style="font-size:.75rem;font-weight:700;color:var(--leaf);margin-top:var(--s2)">🎁 ${ach.reward}</div>` : ''}
+        </div>`;
+      wrap.appendChild(row);
+    });
+
+    const progress = document.createElement('div');
+    progress.style.cssText = `margin-top:var(--s5);padding:var(--s4);background:var(--parchment);
+      border-radius:var(--r3);text-align:center;font-family:var(--serif);font-style:italic;
+      color:var(--sepia);font-size:.9rem`;
+    progress.textContent = `${unlocked.length} / ${ACHIEVEMENTS_DEF.length} achievements unlocked`;
+    wrap.appendChild(progress);
+
+    body.appendChild(wrap);
+  });
+}
+

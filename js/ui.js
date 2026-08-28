@@ -47,15 +47,6 @@ function initTabs() {
   });
 }
 
-function renderTab(name) {
-  if (name === 'guests')   renderGuests();
-  if (name === 'rooms')    renderRooms();
-  if (name === 'finances') renderFinances();
-  if (name === 'pantry')   renderPantry();
-  if (name === 'events')   renderEvents();
-  if (name === 'purchase') renderPurchase();
-}
-
 /* ── CHALLENGE MODAL ─────────────────────────────────── */
 function showChallengeModal() {
   const ch = STATE.activeChallenge;
@@ -90,6 +81,44 @@ function showChallengeModal() {
         // show outcome
         showToast(opt.text);
         anaSpeak(`We dealt with the ${ch.title.replace(/[⚠️🔧⚡🐜📱🚚🔊🤒⛈️]/g,'').trim()} situation. ${STATE.ana.stress > 60 ? "That took it out of me a bit." : "All sorted! 🌿"}`);
+      });
+      opts.appendChild(btn);
+    });
+    body.appendChild(opts);
+  });
+}
+
+/* ── MORNING COFFEE MODAL ────────────────────────────── */
+function showMorningEventModal() {
+  const ev = STATE.activeMorningEvent;
+  if (!ev) return;
+  openModal('☕ Morning Coffee with Ana', body => {
+    const intro = document.createElement('div');
+    intro.style.cssText = `background:var(--cream);border-radius:var(--r3);padding:var(--s5);margin-bottom:var(--s5);border:1.5px solid var(--sand);display:flex;gap:var(--s4);align-items:center;`;
+    intro.innerHTML = `
+      <div style="font-size:3rem;">☕</div>
+      <p style="font-family:var(--serif);font-size:.95rem;color:var(--sepia);line-height:1.5;margin:0;">"${ev.text}"</p>`;
+    body.appendChild(intro);
+
+    const opts = document.createElement('div');
+    opts.style.cssText = 'display:flex;flex-direction:column;gap:var(--s3)';
+    ev.options.forEach((opt, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'challenge-opt-btn'; // reuse styling
+      btn.innerHTML = `
+        <div class="cob-main">
+          <span class="cob-label">${opt.label}</span>
+          ${opt.cost > 0 ? `<span class="cob-cost">–${fmtR(opt.cost)}</span>` : ''}
+        </div>
+        <div class="cob-effects">
+          ${opt.trust ? `<span class="${opt.trust > 0 ? 'ce-good' : 'ce-bad'}">trust ${opt.trust > 0 ? '+' : ''}${opt.trust}</span>` : ''}
+          ${opt.mood ? `<span class="${opt.mood > 0 ? 'ce-good' : 'ce-bad'}">mood ${opt.mood > 0 ? '+' : ''}${opt.mood}</span>` : ''}
+          ${opt.energy ? `<span class="${opt.energy > 0 ? 'ce-good' : 'ce-bad'}">energy ${opt.energy > 0 ? '+' : ''}${opt.energy}</span>` : ''}
+        </div>`;
+      btn.addEventListener('click', () => {
+        resolveMorningEvent(i);
+        closeModal();
+        renderAll();
       });
       opts.appendChild(btn);
     });

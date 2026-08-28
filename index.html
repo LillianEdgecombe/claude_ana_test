@@ -12,6 +12,18 @@
 
 <div id="app">
 
+  <!-- SPLASH SCREEN -->
+  <div id="splash-screen">
+    <div class="splash-content">
+      <h1>Ana's Emerald B&B</h1>
+      <p>Welcome to the jungle! Manage your cozy bed & breakfast.</p>
+      <div class="splash-buttons">
+        <button id="btn-start-new" class="gcf-btn gcf-primary" style="padding:var(--s3);">Start New Game</button>
+        <button id="btn-load-game" class="gcf-btn gcf-secondary" style="padding:var(--s3); display:none;">Load Saved Game</button>
+      </div>
+    </div>
+  </div>
+
   <!-- HEADER -->
   <header id="header">
     <h1>Ana's Emerald B&B</h1>
@@ -32,6 +44,7 @@
     <nav id="venue-tabs">
       <button class="vtab active" data-tab="guests">👥 Guests</button>
       <button class="vtab" data-tab="rooms">🛏 Rooms</button>
+      <button class="vtab" data-tab="map">🗺️ Map</button>
       <button class="vtab" data-tab="events">🎉 Events</button>
       <button class="vtab" data-tab="pantry">🥚 Pantry</button>
       <button class="vtab" data-tab="purchase">🛒 Purchase</button>
@@ -50,6 +63,14 @@
         <div id="rooms-grid"></div>
       </div>
 
+      <!-- MAP -->
+      <div class="tab-panel" id="tab-map">
+        <div class="map-controls">
+          <p id="map-instructions">Welcome to the layout map! Your B&B arrangement affects guest satisfaction.</p>
+        </div>
+        <div id="map-grid"></div>
+      </div>
+
       <!-- EVENTS -->
       <div class="tab-panel" id="tab-events">
         <div id="events-grid"></div>
@@ -62,10 +83,23 @@
           <button id="btn-reorder-all">📦 Reorder All Low Items</button>
         </div>
         <div id="pantry-grid"></div>
+
+        <div class="kitchen-cooktop-section" style="margin-top: var(--s8);">
+          <div class="pantry-header-row" style="border-bottom: 1.5px solid var(--sand); padding-bottom: var(--s2); margin-bottom: var(--s4);">
+            <h2 style="font-family: var(--serif); font-size: 1.1rem; font-weight: 600; color: var(--sepia);">🍳 Kitchen Cooktop &amp; Recipes</h2>
+            <div id="kitchen-inventory-display" style="font-family: var(--sans); font-size: 0.85rem; color: var(--sepia); font-weight: bold;"></div>
+          </div>
+          <p style="font-size: 0.82rem; color: var(--faded); margin-bottom: var(--s4); font-family: var(--sans);">Combine pantry ingredients to cook traditional Brazilian delicacies and serve them to active guests to instantly boost their satisfaction!</p>
+          <div class="purchase-grid" id="recipes-grid"></div>
+        </div>
       </div>
 
       <!-- PURCHASE -->
       <div class="tab-panel" id="tab-purchase">
+        <div class="purchase-section">
+          <div class="purchase-section-title">👥 Hire Staff</div>
+          <div class="purchase-grid" id="staff-grid"></div>
+        </div>
         <div class="purchase-section">
           <div class="purchase-section-title">🏗 Facility Upgrades</div>
           <div class="purchase-grid" id="upgrades-grid"></div>
@@ -78,7 +112,16 @@
           <div class="purchase-section-title">🏠 Room Expansions</div>
           <div class="purchase-grid" id="rooms-expand-grid"></div>
         </div>
+        <div class="purchase-section">
+          <div class="purchase-section-title">🌱 Land Expansions</div>
+          <p style="font-size:.82rem;color:var(--faded);font-family:var(--sans);margin-bottom:var(--s4);">
+            Your B&B map has finite space. Build a pool, garden, or extra rooms and you'll need more land.
+            Each parcel adds new columns of tiles to your layout.
+          </p>
+          <div class="purchase-grid" id="land-grid"></div>
+        </div>
       </div>
+
 
       <!-- FINANCES -->
       <div class="tab-panel" id="tab-finances">
@@ -106,6 +149,13 @@
             <div class="fac-row"><span class="fac-name">Comfort</span><div class="fac-bar"><div class="fac-fill" id="fac-comfort" style="width:70%"></div></div><span class="fac-pct" id="fac-comfort-p">70%</span></div>
             <div class="fac-row"><span class="fac-name">Amenities</span><div class="fac-bar"><div class="fac-fill" id="fac-amenities" style="width:60%"></div></div><span class="fac-pct" id="fac-amenities-p">60%</span></div>
           </div>
+          <div class="fin-sec">
+            <h3>Game Options</h3>
+            <div class="fin-row" style="border-bottom: none; display: flex; gap: var(--s2); margin-top: var(--s2);">
+              <button id="btn-save-game" class="gcf-btn gcf-primary" style="padding: var(--s2) var(--s4); font-size: 0.75rem;">💾 Save Game</button>
+              <button id="btn-reset-game" class="gcf-btn gcf-secondary" style="padding: var(--s2) var(--s4); font-size: 0.75rem; border-color: var(--danger); color: var(--danger);">⚠ Reset Progress</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -124,6 +174,7 @@
         <div class="ast"><span class="ast-label">Mood</span><div class="ast-bar"><div class="ast-fill f-mood" id="bar-mood" style="width:75%"></div></div><span class="ast-val" id="val-mood">75</span></div>
         <div class="ast"><span class="ast-label">Energy</span><div class="ast-bar"><div class="ast-fill f-energy" id="bar-energy" style="width:100%"></div></div><span class="ast-val" id="val-energy">100</span></div>
         <div class="ast"><span class="ast-label">Stress</span><div class="ast-bar"><div class="ast-fill f-stress" id="bar-stress" style="width:0%"></div></div><span class="ast-val" id="val-stress">0</span></div>
+        <div class="ast" title="Your partnership level with Ana"><span class="ast-label" style="color:var(--gold);">Trust</span><div class="ast-bar"><div class="ast-fill f-trust" id="bar-trust" style="width:0%; background:linear-gradient(90deg,var(--gold),var(--honey));"></div></div><span class="ast-val" id="val-trust" style="color:var(--gold);">0</span></div>
       </div>
     </div>
     <div id="ana-dialogue-area">
@@ -133,6 +184,7 @@
       <button class="ana-act-btn" id="btn-chat"><span class="i">💬</span> Chat with Ana</button>
       <button class="ana-act-btn" id="btn-activity"><span class="i">🌿</span> Ana's Activities</button>
       <button class="ana-act-btn" id="btn-rest"><span class="i">🛁</span> Give Ana a rest day</button>
+      <button class="ana-act-btn" id="btn-achievements"><span class="i">🏆</span> Achievements</button>
     </div>
   </aside>
 
@@ -173,10 +225,20 @@ document.getElementById('btn-next-day').addEventListener('click', () => {
       : `${n} guest${n !== 1 ? 's' : ''} · ${STATE.weather}`
   );
 
-  // Show challenge modal if one appeared
-  if (STATE.activeChallenge) {
+  // Show modals (Morning Event takes precedence over Challenge)
+  if (STATE.activeMorningEvent) {
+    setTimeout(() => {
+      showMorningEventModal();
+      // If there's also a challenge, we can't easily chain them here without refactoring modal code,
+      // so we'll just let the challenge wait until next day or handle it later. 
+      // A better way is to chain them, but for now this works.
+    }, 600);
+  } else if (STATE.activeChallenge) {
     setTimeout(() => showChallengeModal(), 600);
   }
+  
+  // Auto-save on day change
+  saveGame();
 });
 
 document.getElementById('btn-chat').addEventListener('click', openChat);
@@ -186,23 +248,73 @@ document.getElementById('btn-rest').addEventListener('click', () => {
     anaSpeak('Oh, thank you. I had tea, sat in the hammock, watched a hummingbird for a while... I needed that more than I realised. 🌿');
     showToast('Ana had a lovely rest day 🌿');
     renderAll();
+    saveGame();
   }
 });
+document.getElementById('btn-achievements').addEventListener('click', openAchievements);
 document.getElementById('modal-close').addEventListener('click', closeModal);
 document.getElementById('modal-overlay').addEventListener('click', e => {
   if (e.target.id === 'modal-overlay') closeModal();
 });
 
+document.getElementById('btn-save-game').addEventListener('click', () => {
+  saveGame();
+  showToast('💾 Progress saved successfully!');
+});
+document.getElementById('btn-reset-game').addEventListener('click', () => {
+  resetGame();
+});
+
 initTabs();
+
+/* Update achievement badge count on sidebar button */
+function updateAchievementBadge() {
+  const btn = document.getElementById('btn-achievements');
+  if (!btn) return;
+  const total = ACHIEVEMENTS_DEF.length;
+  const done = (STATE.achievements || []).length;
+  btn.innerHTML = `<span class="i">🏆</span> Achievements <span style="
+    background:var(--terracotta);color:#fff;border-radius:999px;
+    padding:1px 7px;font-size:.72rem;font-weight:700;margin-left:4px
+  ">${done}/${total}</span>`;
+}
 
 /* ── INIT ── */
 function init() {
-  initPantry();
-  STATE.guests.push(createGuest('culture'));
-  STATE.guests.push(createGuest('budget'));
-  addLog('Welcome to Ana\'s Emerald B&B! 🌿', 'good');
-  addLog('Two guests have arrived for opening day.', 'good');
-  renderAll();
+  const hasSave = localStorage.getItem('anas_emerald_bb_save') !== null;
+  const splash = document.getElementById('splash-screen');
+  const btnLoad = document.getElementById('btn-load-game');
+  const btnNew = document.getElementById('btn-start-new');
+
+  if (hasSave) {
+    btnLoad.style.display = 'block';
+  }
+
+  btnLoad.addEventListener('click', () => {
+    if (loadGame()) {
+      recalculateDailyExpenses();
+      addLog('Welcome back to Ana\'s Emerald B&B! 🌿', 'good');
+      renderAll();
+      anaSpeak(anaDayLine());
+      splash.classList.add('hide');
+    }
+  });
+
+  btnNew.addEventListener('click', () => {
+    if (hasSave && !confirm("Are you sure you want to start anew? This will overwrite your existing save.")) {
+      return;
+    }
+    localStorage.removeItem('anas_emerald_bb_save');
+    initPantry();
+    initMap();
+    STATE.guests.push(createGuest('culture'));
+    STATE.guests.push(createGuest('budget'));
+    addLog('Welcome to Ana\'s Emerald B&B! 🌿', 'good');
+    addLog('Two guests have arrived for opening day.', 'good');
+    recalculateDailyExpenses();
+    renderAll();
+    splash.classList.add('hide');
+  });
 }
 
 init();

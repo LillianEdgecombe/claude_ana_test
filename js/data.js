@@ -304,14 +304,14 @@ const SERVICES_DEF = [
 
 /* ── UPGRADES (facilities) ───────────────────────────── */
 const UPGRADES_DEF = [
-  { id:'pool',      name:'Pool Area',               icon:'🏊', cost:5000, desc:'Guests love it. +15 satisfaction on arrival for all.',        effect:'Arrival sat +15' },
+  { id:'pool',      name:'Pool Area',               icon:'🏊', cost:5000, desc:'Guests love it. +15 satisfaction on arrival for all.',        effect:'Arrival sat +15', isPlaceable: true, footprint:{ w:2, h:2 } },
   { id:'wifi',      name:'Premium WiFi',            icon:'📶', cost:1500, desc:'Business travellers pay 20% more. Everyone appreciates it.',   effect:'Business pay ×1.2' },
-  { id:'garden',    name:'Garden Orchard',          icon:'🌳', cost:2500, desc:'Fresh fruit each morning. Culture seekers adore it.',          effect:'Culture seekers pay ×1.15' },
+  { id:'garden',    name:'Garden Orchard',          icon:'🌳', cost:2500, desc:'Fresh fruit each morning. Culture seekers adore it.',          effect:'Culture seekers pay ×1.15', isPlaceable: true, footprint:{ w:2, h:1 } },
   { id:'breakfast_upgrade', name:'Full Brazilian Breakfast', icon:'🍳', cost:3000, desc:'Feijoada, pão de queijo, fresh juice. Guests arrive happier.', effect:'Arrival sat +10' },
   { id:'hammock',   name:'Hammock Corner',          icon:'🪢', cost:800,  desc:'A cosy nook in the garden. A small daily joy for Ana.',        effect:'Ana mood +1/day' },
   { id:'library',   name:'Guest Library',           icon:'📚', cost:1200, desc:'A shelf of travel books and local guides.',                    effect:'Culture seekers pay ×1.1' },
-  { id:'bar',       name:'Honesty Bar',             icon:'🍹', cost:2200, desc:'Self-serve drinks fridge in the garden. Generates daily income.', effect:'+R$40/day passive income' },
-  { id:'spa_room',  name:'Spa & Massage Room',      icon:'💆', cost:4500, desc:'A quiet room for massages and treatment. Premium guests love it.', effect:'Honeymoon couples +20 sat, pay ×1.3' },
+  { id:'bar',       name:'Honesty Bar',             icon:'🍹', cost:2200, desc:'Self-serve drinks fridge in the garden. Generates daily income.', effect:'+R$40/day passive income', isPlaceable: true },
+  { id:'spa_room',  name:'Spa & Massage Room',      icon:'💆', cost:4500, desc:'A quiet room for massages and treatment. Premium guests love it.', effect:'Honeymoon couples +20 sat, pay ×1.3', isPlaceable: true },
 ];
 
 /* ── ROOM EXPANSIONS ─────────────────────────────────── */
@@ -598,6 +598,63 @@ const CHALLENGES = [
   },
 ];
 
+/* ── MAP SYNERGIES ───────────────────────────────────── */
+const SYNERGIES = {
+  pool: { all: +5, tooltip: 'Pool adjacent: +5 sat' },
+  garden: { all: +3, culture: +8, tooltip: 'Garden adjacent: +3 sat (Culture +8)' },
+  bar: { tourist: +5, business: +5, family: -8, budget: -5, tooltip: 'Bar adjacent: Loud (+ tourist/biz, - family/budget)' },
+  spa_room: { honeymoon: +10, all: +4, tooltip: 'Spa adjacent: +4 sat (Honeymoon +10)' },
+};
+
+/* ── MORNING EVENTS (Partnership) ────────────────────── */
+const MORNING_EVENTS = [
+  {
+    id: 'coffee_1',
+    text: "Morning! I was thinking about the old recipe book my grandmother left. I'd like to try making her special guava pastry, but we're out of guava.",
+    options: [
+      { label: 'Give her R$40 to go to the market', cost: 40, trust: +15, mood: +10, text: 'She beamed. "I\'ll bring you back the first one fresh from the oven!"' },
+      { label: 'Suggest she uses what we have', cost: 0, trust: -5, mood: -5, text: '"I suppose I can try to adapt it," she said, looking a little deflated.' },
+      { label: 'Tell her we are too busy today', cost: 0, trust: -10, mood: -10, text: 'She nodded quietly. "Of course, you\'re right."' }
+    ]
+  },
+  {
+    id: 'coffee_2',
+    text: "A guest complained about a smudge on the window. Honestly, I spent an hour cleaning that room. It's frustrating.",
+    options: [
+      { label: 'Defend Ana and ignore the guest', cost: 0, trust: +10, mood: +5, text: '"Thank you. It\'s nice to know you have my back."' },
+      { label: 'Offer to re-clean it yourself', cost: 0, trust: +20, mood: +15, energy: -15, text: 'She looked surprised. "Really? That... that means a lot."' },
+      { label: 'Tell her to go clean it again', cost: 0, trust: -15, mood: -15, text: 'She sighed. "Fine. I\'ll do it right now."' }
+    ]
+  },
+  {
+    id: 'coffee_3',
+    text: "The local radio is having a B&B spotlight segment. The host wants to interview someone from our place.",
+    options: [
+      { label: 'Tell Ana she should do it', cost: 0, trust: +12, mood: +10, text: 'She looked nervous but excited. "I\'ll talk about our beautiful garden!"' },
+      { label: 'Do the interview yourself', cost: 0, trust: +5, mood: +0, text: 'She seemed relieved to not have to speak on air.' },
+      { label: 'Politely decline the radio station', cost: 0, trust: -5, mood: -5, text: '"Shame," she murmured. "It would have been good exposure."' }
+    ]
+  },
+  {
+    id: 'coffee_4',
+    text: "I was looking at our finances. We're doing well, but I feel like we should invest more in the guest experience.",
+    options: [
+      { label: 'Agree and give her a R$100 budget', cost: 100, trust: +25, mood: +15, text: 'Her eyes lit up. "I know exactly what to do with this!"' },
+      { label: 'Agree, but say we need to wait', cost: 0, trust: +5, mood: +5, text: '"That\'s sensible," she agreed.' },
+      { label: 'Tell her to just focus on her duties', cost: 0, trust: -20, mood: -15, text: 'She stepped back. "I understand. I\'ll get back to work."' }
+    ]
+  },
+  {
+    id: 'coffee_5',
+    text: "I barely slept last night. I kept thinking about the guests in Room 3... did we remember to give them extra towels?",
+    options: [
+      { label: 'Reassure her and tell her to take a break', cost: 0, trust: +15, mood: +10, energy: +10, text: '"You\'re right. I need to breathe. Thank you."' },
+      { label: 'Go check on Room 3 yourself', cost: 0, trust: +18, mood: +12, energy: -5, text: '"You checked? Oh, that\'s a relief. Thank you so much."' },
+      { label: 'Remind her she needs to be more organized', cost: 0, trust: -15, mood: -15, text: '"I know, I know..." she said, rubbing her temples.' }
+    ]
+  }
+];
+
 /* ── WEATHERS & SEASONS ──────────────────────────────── */
 const WEATHERS = ['☀️ Sunny','🌤 Partly cloudy','🌧 Rainy','⛅ Overcast','🌈 After the rain','🌪 Windy','🌡 Very hot'];
 const SEASONS  = ['☀️ Summer','🍂 Autumn','❄️ Winter','🌸 Spring'];
@@ -613,3 +670,156 @@ const SPRITES = {
   party:   ['Ana-party_1.png','Ana-party_2.png','Ana-party_3.png'],
   home:    ['Ana-home_1.png','Ana-home_2.png','Ana-home_3.png'],
 };
+
+/* ── STAFF DEFINITIONS ───────────────────────────────── */
+const STAFF_DEF = [
+  {
+    id: 'cleaner',
+    name: 'Thiago (Cleaner)',
+    icon: '🧹',
+    dailyCost: 50,
+    desc: 'Deep cleans rooms on checkout automatically. Reduces daily cleanliness decay by 60%.',
+    effect: 'Clean decay -60% · Auto-clean checkouts',
+  },
+  {
+    id: 'cook',
+    name: 'Mariana (Cook)',
+    icon: '👩‍🍳',
+    dailyCost: 70,
+    desc: 'Prepares delicious breakfasts. Boosts guest breakfast satisfaction by +8 and reduces ingredient pantry decay.',
+    effect: 'Guest arrival sat +8 · Reduces pantry food use',
+  },
+  {
+    id: 'guide',
+    name: 'Bruno (Tour Guide)',
+    icon: '🧭',
+    dailyCost: 90,
+    desc: 'Organizes outdoor events. Unlocks specialized tours, reduces event costs by 20%, and boosts reputation.',
+    effect: 'Event costs -20% · Extra event reputation boost',
+  }
+];
+
+
+/* ── RECIPES ─────────────────────────────────────────── */
+const RECIPES_DEF = [
+  {
+    id: 'pao_de_queijo',
+    name: 'Pão de Queijo',
+    icon: '🧀',
+    desc: 'Fluffy cheese bread fresh from the oven. A B&B breakfast staple.',
+    ingredients: { breakfast_ingredients: 2 },
+    satBonus: 12,
+    preferredTypes: ['budget', 'culture'],
+    anaMood: +6,
+  },
+  {
+    id: 'feijoada',
+    name: 'Feijoada',
+    icon: '🍲',
+    desc: 'Hearty black bean stew with sausage and pork. A celebration in a pot.',
+    ingredients: { food_supplies: 3, beverages: 1 },
+    satBonus: 22,
+    preferredTypes: ['family', 'budget', 'culture'],
+    anaMood: +10,
+  },
+  {
+    id: 'caipirinha',
+    name: 'Caipirinha Special',
+    icon: '🍹',
+    desc: 'Brazil\'s national cocktail, made with fresh lime and cachaça. Irresistible.',
+    ingredients: { beverages: 2 },
+    satBonus: 20,
+    preferredTypes: ['tourist', 'honeymoon'],
+    anaMood: +8,
+  },
+  {
+    id: 'brigadeiro',
+    name: 'Brigadeiro Plate',
+    icon: '🍫',
+    desc: 'Chocolate truffles rolled in sprinkles. A Brazilian classic that delights everyone.',
+    ingredients: { breakfast_ingredients: 1, food_supplies: 1 },
+    satBonus: 15,
+    preferredTypes: ['family', 'honeymoon', 'tourist'],
+    anaMood: +7,
+  },
+];
+
+/* ── ACHIEVEMENTS ────────────────────────────────────── */
+const ACHIEVEMENTS_DEF = [
+  {
+    id: 'samba_king',
+    name: 'Samba King/Queen',
+    icon: '💃',
+    desc: 'Host 5 events in total — the life of the party!',
+    check: (s) => (s.stats.eventsHosted || 0) >= 5,
+    reward: 'Ana starts next day with +10 mood.',
+    rewardFn: (s) => { s.ana.mood = Math.min(100, s.ana.mood + 10); },
+  },
+  {
+    id: 'eco_warrior',
+    name: 'Eco-Warrior',
+    icon: '🌿',
+    desc: 'Keep cleanliness above 80% for 10 days running.',
+    check: (s) => s._cleanStreakDays >= 10,
+    reward: 'Pantry reorders cost 10% less.',
+    rewardFn: () => {},
+  },
+  {
+    id: 'self_care',
+    name: 'Self-Care First',
+    icon: '🛁',
+    desc: 'Give Ana 5 rest days total.',
+    check: (s) => (s.stats.restDays || 0) >= 5,
+    reward: 'Ana gains +5 energy each morning.',
+    rewardFn: () => {},
+  },
+  {
+    id: 'boa_constrictor',
+    name: 'Boa Constrictor',
+    icon: '💸',
+    desc: 'Earn R$50,000 in total revenue.',
+    check: (s) => s.stats.totalRevenue >= 50000,
+    reward: 'A headline in the local paper! Reputation +0.5.',
+    rewardFn: (s) => { s.reputation = Math.min(5, s.reputation + 0.5); },
+  },
+  {
+    id: 'full_house',
+    name: 'Full House',
+    icon: '🏡',
+    desc: 'Have all rooms occupied at the same time.',
+    check: (s) => s.guests.filter(g => g.active).length >= s.rooms.length && s.rooms.length >= 6,
+    reward: 'A perfect day! All guests get +5 satisfaction.',
+    rewardFn: (s) => { s.guests.filter(g => g.active).forEach(g => { g.sat = Math.min(100, g.sat + 5); }); },
+  },
+  {
+    id: 'master_chef',
+    name: 'Master Chef',
+    icon: '👨‍🍳',
+    desc: 'Cook 10 dishes in the Kitchen Cooktop.',
+    check: (s) => (s.stats.dishesCooked || 0) >= 10,
+    reward: 'Ana\'s cooking reputation soars! Repeat guests +15% chance.',
+    rewardFn: () => {},
+  },
+];
+
+/* ── LAND EXPANSIONS ────────────────────────────────── */
+const LAND_EXPANSIONS = [
+  {
+    id: 'parcel_small',
+    name: 'Small Land Parcel',
+    icon: '🌱',
+    cost: 3000,
+    cols: 1,
+    maxPurchases: 3,
+    desc: 'A modest strip of land next to the B&B. Opens up 5 new map tiles for construction.',
+  },
+  {
+    id: 'parcel_large',
+    name: 'Large Land Parcel',
+    icon: '🌾',
+    cost: 6000,
+    cols: 2,
+    maxPurchases: 2,
+    desc: 'A generous plot that significantly expands your grounds. Adds 10 new map tiles.',
+  },
+];

@@ -23,11 +23,18 @@ const STATE = {
   ],
   guests: [],
   guestId: 0,
-  ana: { mood: 75, energy: 100, stress: 10 },
+  ana: { mood: 75, energy: 100, stress: 10, trust: 0 },
+  map: {},             // 'x,y' -> { type: 'room'|'facility'|'extension', id: 1|'pool' }
+  mapCols: 6,          // current map width in tiles
+  mapRows: 5,          // current map height in tiles
+  landPurchases: {},   // parcel_id -> number of times bought
   pantry: {},          // keyed by consumable id → stock level
   eventCooldowns: {},  // event id → days remaining
   activeChallenge: null,
   log: [],
+  staff: { cleaner: false, cook: false, guide: false },
+  kitchenInventory: { pao_de_queijo: 0, feijoada: 0, caipirinha: 0, brigadeiro: 0 },
+  achievements: [],
   stats: {
     totalGuests: 0,
     totalRevenue: 0,
@@ -41,6 +48,31 @@ const STATE = {
 function initPantry() {
   Object.entries(CONSUMABLES_DEF).forEach(([k, def]) => {
     STATE.pantry[k] = def.startStock;
+  });
+}
+
+/* Auto-place default rooms if map is empty */
+function initMap() {
+  if (Object.keys(STATE.map).length > 0) return; // already initialized
+  // Place the first 6 rooms in a simple layout, e.g. row 0 and 1
+  let x = 0, y = 0;
+  STATE.rooms.forEach(room => {
+    STATE.map[`${x},${y}`] = { type: 'room', id: room.id };
+    room.x = x;
+    room.y = y;
+    x++;
+    if (x > 2) { x = 0; y++; } // 3 columns for rooms
+  });
+  
+  // Auto-place any already owned facilities (e.g. from loaded save before this update)
+  x = 3; y = 0;
+  Object.keys(STATE.upgrades).forEach(upId => {
+    const upDef = UPGRADES_DEF.find(u => u.id === upId);
+    if (upDef && upDef.isPlaceable) {
+      STATE.map[`${x},${y}`] = { type: 'facility', id: upId };
+      x++;
+      if (x > 5) { x = 3; y++; }
+    }
   });
 }
 
@@ -83,3 +115,96 @@ function isPantryLow(key) {
 function anyPantryLow() {
   return Object.keys(CONSUMABLES_DEF).some(k => isPantryLow(k));
 }
+
+/* ── MAP SPACE HELPERS ─────────────────────────────── */
+function totalMapTiles() {
+  return (STATE.mapCols || 6) * (STATE.mapRows || 5);
+}
+function usedTiles() {
+  return Object.keys(STATE.map).length;
+}
+function freeTileCount() {
+  return totalMapTiles() - usedTiles();
+}
+
+/** Return all tile positions for an item placed at (x,y) with footprint {w,h}. */
+function getTilePositions(x, y, footprint) {
+  const fp = footprint || { w:1, h:1 };
+  const tiles = [];
+  for (let dy = 0; dy < fp.h; dy++) {
+    for (let dx = 0; dx < fp.w; dx++) {
+      tiles.push({ x: x + dx, y: y + dy });
+    }
+  }
+  return tiles;
+}
+
+/** True if all footprint tiles at (x,y) are within bounds AND empty. */
+function canPlaceAt(x, y, footprint) {
+  const cols = STATE.mapCols || 6;
+  const rows = STATE.mapRows || 5;
+  return getTilePositions(x, y, footprint).every(({x:tx, y:ty}) => {
+    if (tx >= cols || ty >= rows || tx < 0 || ty < 0) return false;
+    return !STATE.map[`${tx},${ty}`];
+  });
+}
+
+/** True if ANY valid placement exists on the map for the given footprint. */
+function hasRoomFor(footprint) {
+  const cols = STATE.mapCols || 6;
+  const rows = STATE.mapRows || 5;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (canPlaceAt(x, y, footprint)) return true;
+    }
+  }
+  return false;
+}
+
+/* ── SAVE / LOAD SYSTEM ──────────────────────────────── */
+const SAVE_KEY = "anas_emerald_bb_save";
+
+function saveGame() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(STATE));
+  } catch (e) {
+    console.error("Failed to save game:", e);
+  }
+}
+
+function loadGame() {
+  try {
+    const saved = localStorage.getItem(SAVE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      Object.keys(parsed).forEach(key => {
+        if (typeof parsed[key] === 'object' && parsed[key] !== null && !Array.isArray(parsed[key])) {
+          STATE[key] = { ...STATE[key], ...parsed[key] };
+        } else {
+          STATE[key] = parsed[key];
+        }
+      });
+      // Backward-compat defaults for new fields
+      if (!STATE.mapCols)      STATE.mapCols = 6;
+      if (!STATE.mapRows)      STATE.mapRows = 5;
+      if (!STATE.landPurchases) STATE.landPurchases = {};
+      initMap(); // Ensure map is initialized even on old saves
+      return true;
+    }
+  } catch (e) {
+    console.error("Failed to load game:", e);
+  }
+  return false;
+}
+
+function resetGame() {
+  if (confirm("Are you sure you want to reset the B&B? This will clear all progress.")) {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch (e) {
+      console.error("Failed to clear save:", e);
+    }
+    window.location.reload();
+  }
+}
+
