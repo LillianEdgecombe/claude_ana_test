@@ -37,6 +37,16 @@ function createGuest(type) {
   if (STATE.services.bike_rental) sat += 5;
   if (type === 'honeymoon' && STATE.upgrades.spa_room) sat += 20;
   if (STATE.staff && STATE.staff.cook) sat += 8; // Mariana's breakfast prep boost!
+  if (typeof hasPerk === 'function' && hasPerk('perk_samba_confidence')) sat += 8; // Ana's Samba Charisma!
+  if (typeof hasKeepsake === 'function' && hasKeepsake('elena_notebook')) sat += 5; // Elena's gentle memory!
+  // Room decoration bonus
+  const roomDecor = STATE.roomDecor && STATE.roomDecor[preferred.id] || {};
+  Object.keys(roomDecor).forEach(decorId => {
+    const decDef = ROOM_DECOR_DEF.find(d => d.id === decorId);
+    if (!decDef) return;
+    sat += decDef.satBonus;
+    if (decDef.preferredTypes.includes(type)) sat += decDef.preferredBonus;
+  });
   sat = clamp(sat, 10, 100);
 
   const reqPool = def.requests;
@@ -44,17 +54,27 @@ function createGuest(type) {
     ? { ...reqPool[rand(0, reqPool.length - 1)], resolved: false }
     : null;
 
+  const namePool = (typeof GUEST_NAMES !== 'undefined' && GUEST_NAMES[type]) ? GUEST_NAMES[type] : null;
+  const picked = namePool ? namePool[rand(0, namePool.length - 1)] : null;
+  const guestName = picked ? picked.name : def.name;
+  const guestOrigin = picked ? picked.origin : 'Brazil';
+
   STATE.guestId++;
   STATE.stats.totalGuests++;
 
   return {
     id: STATE.guestId,
     type,
+    guestName,
+    guestOrigin,
     roomId: preferred.id,
     dur,
     daysLeft: dur,
     sat,
     request,
+    eventsAttended: [],
+    dishesServed: [],
+    arrivalDay: STATE.day,
     active: true,
   };
 }
@@ -131,14 +151,32 @@ function advanceDay() {
     STATE.eventCooldowns[id] = Math.max(0, STATE.eventCooldowns[id] - 1);
   });
 
+  // Passive perk boosts
+  if (typeof hasKeepsake === 'function' && hasKeepsake('elena_notebook')) {
+    STATE.ana.energy = clamp(STATE.ana.energy + 15, 0, 100);
+  }
+
+  // Clear noisy event tracking from yesterday
+  STATE.activeNoisyEventToday = false;
+  STATE.activeSpecialDeparture = null;
+  STATE.activeSpecialInquiry = null;
+
   // Process departures
   STATE.guests.filter(g => g.active && g.daysLeft <= 1).forEach(g => {
-    processDeparture(g);
+    if (g.isSpecial) {
+      const depResult = processSpecialGuestDeparture(g);
+      if (depResult) STATE.activeSpecialDeparture = depResult;
+    } else {
+      processDeparture(g);
+    }
   });
 
   // Tick remaining guests
   STATE.guests.filter(g => g.active).forEach(g => {
     g.daysLeft--;
+    if (g.isSpecial) {
+      g.storyCompletedForDay = false; // New morning: ready for next chapter!
+    }
     const avgF = (STATE.facilities.clean + STATE.facilities.comfort + STATE.facilities.amenities) / 3;
     const drift = avgF > 75 ? +1 : avgF < 50 ? -2 : -1;
     // Map synergies provide a slight daily drift bonus/penalty too
@@ -156,12 +194,16 @@ function advanceDay() {
     }
   });
 
-  // New arrivals
+  // New arrivals (regular guests)
   const maxArrivals = Math.min(freeRooms().length, rand(0, 3));
   const types = Object.keys(GT);
   for (let i = 0; i < maxArrivals; i++) {
     if (!freeRooms().length) break;
-    const type = types[rand(0, types.length - 1)];
+    // If eco steward perk active, higher chance of culture/nature guests
+    let type = types[rand(0, types.length - 1)];
+    if (typeof hasPerk === 'function' && hasPerk('perk_eco_steward') && Math.random() < 0.35) {
+      type = 'culture';
+    }
     const g = createGuest(type);
     if (g) {
       STATE.guests.push(g);
@@ -180,8 +222,11 @@ function advanceDay() {
   });
 
   // Facility decay
-  // Thiago (Cleaner staff) reduces clean decay by 60%
-  const cleanDecay = STATE.staff?.cleaner ? rand(0, 1) : rand(1, 3);
+  // Thiago (Cleaner staff) reduces clean decay by 60%, Eco plaque reduces by 1
+  let cleanDecay = STATE.staff?.cleaner ? rand(0, 1) : rand(1, 3);
+  if (typeof hasKeepsake === 'function' && hasKeepsake('eco_sanctuary_plaque')) {
+    cleanDecay = Math.max(0, cleanDecay - 1);
+  }
   STATE.facilities.clean    = clamp(STATE.facilities.clean - cleanDecay, 0, 100);
   STATE.facilities.comfort  = clamp(STATE.facilities.comfort - 1, 0, 100);
   STATE.facilities.amenities = clamp(STATE.facilities.amenities - 1, 0, 100);
@@ -199,7 +244,13 @@ function advanceDay() {
   const n = activeGuests().length;
   // If Thiago or other staff is hired, Ana accumulates stress slower and conserves energy
   const staffCount = Object.values(STATE.staff || {}).filter(Boolean).length;
-  const stressDelta = clamp((n > 5 ? 5 : n > 3 ? 3 : 1) - staffCount, 1, 10);
+  let stressDelta = clamp((n > 5 ? 5 : n > 3 ? 3 : 1) - staffCount, 1, 10);
+  if (typeof hasPerk === 'function' && hasPerk('perk_gentle_hospitality')) {
+    stressDelta = Math.max(1, stressDelta - 2);
+  }
+  if (typeof hasKeepsake === 'function' && hasKeepsake('carnival_tamborim')) {
+    stressDelta = Math.max(1, stressDelta - 2);
+  }
   const energyDelta = -(clamp((n > 3 ? 8 : 5) - staffCount * 2, 2, 12));
   const moodDelta   = n === 0 ? 2 : STATE.ana.stress > 60 ? -3 : +1;
   STATE.ana.stress = clamp(STATE.ana.stress + stressDelta, 0, 100);
@@ -214,6 +265,14 @@ function advanceDay() {
   if (!STATE.activeChallenge && Math.random() < 0.15) {
     const eligible = CHALLENGES.filter(c => c.id !== (STATE._lastChallenge));
     STATE.activeChallenge = eligible[rand(0, eligible.length - 1)];
+  }
+
+  // Check for Special Guest Inquiries
+  if (typeof checkSpecialGuestTriggers === 'function') {
+    const inq = checkSpecialGuestTriggers();
+    if (inq) {
+      STATE.activeSpecialInquiry = inq;
+    }
   }
 
   // Track clean streak & check achievements daily
@@ -283,11 +342,20 @@ function processDeparture(g) {
   if (g.sat >= 80)     STATE.reputation = clamp(STATE.reputation + 0.2, 1, 5);
   else if (g.sat < 45) STATE.reputation = clamp(STATE.reputation - 0.15, 1, 5);
 
-  addLog(`Room ${g.roomId} checked out: ${def.name} · ${fmtR(pay)}${seasonLabel} · ${g.sat}% happy`, type);
+  addLog(`Room ${g.roomId} checked out: ${def.name} · ${fmtR(pay)}${seasonLabel} · ${g.sat}% happy`, g.sat >= 80 ? 'good' : 'warn');
   if (STATE.staff && STATE.staff.cleaner) {
     STATE.facilities.clean = clamp(STATE.facilities.clean + 5, 0, 100);
     addLog(`Thiago deep-cleaned Room ${g.roomId} after checkout. ✨`, 'good');
   }
+  // Generate a procedural guest review based on stay history and satisfaction
+  const review = generateProceduralReview(g);
+  if (!STATE.reviews) STATE.reviews = [];
+  STATE.reviews.unshift(review);
+  if (STATE.reviews.length > 50) STATE.reviews.length = 50;
+  if (!STATE.stats.reviewsReceived) STATE.stats.reviewsReceived = 0;
+  STATE.stats.reviewsReceived++;
+  checkAchievements();
+
   g.active = false;
 }
 
@@ -300,14 +368,18 @@ function hostEvent(eventDef) {
     return false;
   }
 
-  // Seasonal festival & Bruno guide discount
+  // Seasonal festival & Bruno guide discount & Keepsake perk
   let costMod = 1.0;
   if (STATE.staff && STATE.staff.guide) {
     costMod *= 0.8; // Bruno negotiated guide discount!
   }
+  if (typeof hasKeepsake === 'function' && hasKeepsake('carnival_tamborim') && (eventDef.id === 'samba_night' || eventDef.id === 'feijoada')) {
+    costMod *= 0.5; // Troupe’s cultural partnership discount!
+  }
   const curSeason = SEASONS[STATE.season % 4];
-  if (eventDef.id === 'samba_night' && curSeason === '☀️ Summer') {
-    costMod *= 0.7; // Carnival discount!
+  if (eventDef.id === 'samba_night') {
+    STATE.activeNoisyEventToday = true;
+    if (curSeason === '☀️ Summer') costMod *= 0.7; // Carnival discount!
   } else if (eventDef.id === 'folklore' && curSeason === '❄️ Winter') {
     costMod *= 0.7; // Festa Junina discount!
   }
@@ -360,6 +432,8 @@ function hostEvent(eventDef) {
       bonus += 12; // Festa Junina bonus satisfaction
     }
     g.sat = clamp(g.sat + bonus, 0, 100);
+    if (!g.eventsAttended) g.eventsAttended = [];
+    if (!g.eventsAttended.includes(eventDef.id)) g.eventsAttended.push(eventDef.id);
   });
 
   setAnaSprite(eventDef.anaSprite || 'party');
@@ -577,6 +651,7 @@ function personalService(guest) {
   if (chosen.cost > 0 && STATE.bank < chosen.cost) { showToast('Not enough funds.'); return; }
   if (chosen.cost > 0) STATE.bank -= chosen.cost;
   guest.sat = clamp(guest.sat + chosen.sat, 0, 100);
+  guest.personalService = chosen.label;
   STATE.ana.mood = clamp(STATE.ana.mood + 5, 0, 100);
   addLog(`Room ${guest.roomId}: ${chosen.label} 💛`, 'good');
   showToast(`💛 ${chosen.label}! They'll remember this.`);
@@ -663,6 +738,8 @@ function serveDish(recipe) {
     const isPreferred = recipe.preferredTypes.includes(g.type);
     const bonus = isPreferred ? recipe.satBonus + 8 : Math.round(recipe.satBonus * 0.6);
     g.sat = clamp(g.sat + bonus, 0, 100);
+    if (!g.dishesServed) g.dishesServed = [];
+    if (!g.dishesServed.includes(recipe.id)) g.dishesServed.push(recipe.id);
     servedCount++;
   });
 
@@ -698,4 +775,466 @@ function updateCleanStreak() {
   } else {
     STATE._cleanStreakDays = 0;
   }
+}
+
+/* ── PROCEDURAL REVIEW GENERATION ──────────────────────── */
+function generateProceduralReview(g) {
+  const RD = (typeof PROCEDURAL_REVIEW_DATA !== 'undefined') ? PROCEDURAL_REVIEW_DATA : null;
+  const def = GT[g.type] || GT.budget;
+  const room = STATE.rooms.find(r => r.id === g.roomId);
+  const roomDef = room ? ROOM_TYPES[room.type] : ROOM_TYPES.standard;
+
+  // Map satisfaction (0–100) to star rating (1–5)
+  let stars;
+  if (g.sat >= 88) stars = 5;
+  else if (g.sat >= 72) stars = 4;
+  else if (g.sat >= 55) stars = 3;
+  else if (g.sat >= 38) stars = 2;
+  else stars = 1;
+
+  // Category scores influenced by facilities + guest experience
+  const fClean  = STATE.facilities.clean;
+  const fComfort = STATE.facilities.comfort;
+  const fAmen   = STATE.facilities.amenities;
+  const hasDishes = g.dishesServed && g.dishesServed.length > 0;
+  const hasEvents = g.eventsAttended && g.eventsAttended.length > 0;
+  const hasService = !!g.personalService;
+  const reqOk = g.request && g.request.resolved;
+
+  const catClean   = clamp(stars + (fClean > 80 ? 1 : fClean < 50 ? -1 : 0), 1, 5);
+  const catFood    = clamp(stars + (hasDishes ? 1 : 0) + (STATE.staff?.cook ? 1 : 0), 1, 5);
+  const catService = clamp(stars + (hasService ? 1 : 0) + (reqOk ? 1 : 0), 1, 5);
+  const catComfort = clamp(stars + (fComfort > 75 ? 1 : fComfort < 50 ? -1 : 0), 1, 5);
+  const catValue   = clamp(stars + (g.type === 'budget' ? 1 : 0), 1, 5);
+
+  // Pick title
+  const titlePool = RD ? (RD.titles[stars] || RD.titles[3]) : [`${stars}-star stay`];
+  const title = titlePool[rand(0, titlePool.length - 1)];
+
+  // Pick intro
+  const sentiment = stars >= 4 ? 'positive' : stars === 3 ? 'neutral' : 'negative';
+  const roomName = roomDef.name;
+  const introPool = RD ? (RD.intros[g.type]?.[sentiment] || RD.intros.budget[sentiment]) : [`We stayed in the ${roomName}.`];
+  const rawIntro = introPool[rand(0, introPool.length - 1)];
+  const intro = rawIntro.replace('{roomName}', roomName);
+
+  // Build review body parts
+  const parts = [intro];
+  const tags = [];
+
+  // Dish highlights
+  if (hasDishes && RD) {
+    const dish = g.dishesServed[rand(0, g.dishesServed.length - 1)];
+    const dh = RD.dishHighlights[dish];
+    if (dh) {
+      parts.push(stars >= 4 ? dh.high : dh.neutral);
+      tags.push(dh.tag);
+    }
+  }
+
+  // Event highlights
+  if (hasEvents && RD) {
+    const ev = g.eventsAttended[rand(0, g.eventsAttended.length - 1)];
+    const eh = RD.eventHighlights[ev];
+    if (eh) {
+      parts.push(stars >= 4 ? eh.high : eh.neutral);
+      tags.push(eh.tag);
+    }
+  }
+
+  // Facility highlights
+  if (RD && stars >= 4) {
+    const ownedFacils = Object.keys(STATE.upgrades || {}).filter(k => STATE.upgrades[k]);
+    const facOpts = Object.entries(RD.facilityHighlights).filter(([k]) => ownedFacils.includes(k));
+    if (facOpts.length > 0) {
+      const [facId, facData] = facOpts[rand(0, facOpts.length - 1)];
+      parts.push(facData.text);
+      tags.push(facData.tag);
+    }
+  }
+
+  // Decor highlights
+  const roomDecor = STATE.roomDecor?.[g.roomId] || {};
+  const decorIds = Object.keys(roomDecor).filter(k => roomDecor[k]);
+  if (decorIds.length > 0 && RD) {
+    const decorId = decorIds[rand(0, decorIds.length - 1)];
+    const deco = RD.decorHighlights[decorId];
+    if (deco) {
+      parts.push(deco.text);
+      tags.push(deco.tag);
+    }
+  }
+
+  // Staff highlights
+  if (RD) {
+    if (STATE.staff?.cleaner) {
+      parts.push(fClean >= 75 ? RD.staffHighlights.cleanerGood.text : RD.staffHighlights.cleanerPoor.text);
+      tags.push(fClean >= 75 ? RD.staffHighlights.cleanerGood.tag : RD.staffHighlights.cleanerPoor.tag);
+    }
+    if (STATE.staff?.cook && hasDishes) {
+      parts.push(RD.staffHighlights.cook.text);
+      tags.push(RD.staffHighlights.cook.tag);
+    }
+    if (STATE.staff?.guide && hasEvents) {
+      parts.push(RD.staffHighlights.guide.text);
+      tags.push(RD.staffHighlights.guide.tag);
+    }
+  }
+
+  // Request / personal service highlight
+  if (RD) {
+    if (hasService) {
+      parts.push(RD.requestHighlights.anaHelped);
+    } else if (reqOk) {
+      parts.push(RD.requestHighlights.resolved);
+    } else if (g.request && !g.request.resolved) {
+      parts.push(RD.requestHighlights.unresolved);
+    }
+  }
+
+  // Condition highlights
+  if (RD && stars <= 2) {
+    if (fClean < 50)   { parts.push(RD.conditionHighlights.cleanLow); tags.push('#NeedsCleaning'); }
+    if (fComfort < 50) { parts.push(RD.conditionHighlights.comfortLow); }
+    if (fAmen < 40)    { parts.push(RD.conditionHighlights.amenitiesLow); }
+  } else if (RD && stars >= 4) {
+    if (fClean >= 80)   { parts.push(RD.conditionHighlights.cleanHigh); }
+    if (fComfort >= 75) { parts.push(RD.conditionHighlights.comfortHigh); }
+  }
+
+  // Outro
+  const outroPool = RD ? (RD.outros[stars] || RD.outros[3]) : ['Thanks for the stay.'];
+  parts.push(outroPool[rand(0, outroPool.length - 1)]);
+
+  // Auto Ana response
+  const anaPool = RD ? (RD.anaResponses[stars] || RD.anaResponses[3]) : ['Thank you for your stay!'];
+  const rawAna = anaPool[rand(0, anaPool.length - 1)];
+  const guestName = g.guestName || def.name;
+  const anaText = rawAna.replace('{name}', guestName).replace('{roomName}', roomName);
+
+  if (!STATE._reviewId) STATE._reviewId = 200;
+  STATE._reviewId++;
+
+  return {
+    id: STATE._reviewId,
+    guestName,
+    guestOrigin: g.guestOrigin || 'Brazil',
+    type: g.type,
+    stars,
+    title,
+    text: parts.join(' '),
+    tags: [...new Set(tags)],
+    day: STATE.day,
+    roomId: g.roomId,
+    roomTypeName: roomDef.name,
+    sat: g.sat,
+    categories: {
+      cleanliness: catClean,
+      food: catFood,
+      service: catService,
+      comfort: catComfort,
+      value: catValue,
+    },
+    anaResponse: { text: anaText, day: STATE.day, custom: false },
+    helpful: 0,
+    _voted: false,
+  };
+}
+
+/* ── REVIEW REPLY ─────────────────────────────────────── */
+function replyToReview(reviewId, text) {
+  const review = (STATE.reviews || []).find(r => r.id === reviewId);
+  if (!review) return;
+  review.anaResponse = { text, day: STATE.day, custom: true };
+  STATE.ana.trust = clamp((STATE.ana.trust || 0) + 2, 0, 100);
+  STATE.reputation = clamp(STATE.reputation + 0.05, 1, 5);
+  addLog(`Ana replied to a guest review — trust +2 💛`, 'good');
+  showToast('💬 Response posted! Ana\'s trust grows. 🌿');
+  renderReviews();
+  saveGame();
+}
+
+/* ── HELPFUL VOTE ────────────────────────────────────── */
+function toggleHelpfulReview(reviewId) {
+  const review = (STATE.reviews || []).find(r => r.id === reviewId);
+  if (!review) return;
+  if (review._voted) {
+    review._voted = false;
+    review.helpful = Math.max(0, (review.helpful || 1) - 1);
+  } else {
+    review._voted = true;
+    review.helpful = (review.helpful || 0) + 1;
+  }
+  saveGame();
+  renderFilteredReviewsList();
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SPECIAL VIP STORYLINE GUESTS ENGINE SUBSYSTEM
+═══════════════════════════════════════════════════════════ */
+
+function checkSpecialGuestTriggers() {
+  if (typeof SPECIAL_GUESTS_DEF === 'undefined') return null;
+  if (!STATE.specialGuests) {
+    STATE.specialGuests = { currentInquiry: null, activeGuestId: null, completed: [], keepsakes: [], perks: [] };
+  }
+  // If there's already an active special guest or pending inquiry, don't trigger another
+  if (STATE.specialGuests.activeGuestId) {
+    const stillActive = STATE.guests.some(g => g.id === STATE.specialGuests.activeGuestId && g.active);
+    if (stillActive) return null;
+    STATE.specialGuests.activeGuestId = null;
+  }
+  if (STATE.specialGuests.currentInquiry && STATE.specialGuests.currentInquiry.status === 'pending') {
+    return null;
+  }
+
+  // Find eligible candidate in order of appearance
+  const candidates = Object.values(SPECIAL_GUESTS_DEF).filter(def => {
+    if (STATE.specialGuests.completed.includes(def.id)) return false;
+    return STATE.day >= def.minDay;
+  });
+
+  if (candidates.length > 0) {
+    const target = candidates[0];
+    STATE.specialGuests.currentInquiry = {
+      id: target.id,
+      dayReceived: STATE.day,
+      status: 'pending'
+    };
+    addLog(`✉️ A special reservation inquiry arrived from ${target.origin}!`, 'good');
+    return target;
+  }
+  return null;
+}
+
+function acceptSpecialInquiry(guestDefId, selectedRoomId) {
+  if (typeof SPECIAL_GUESTS_DEF === 'undefined') return false;
+  const def = SPECIAL_GUESTS_DEF[guestDefId];
+  if (!def) return false;
+
+  const free = freeRooms();
+  if (!free.length) {
+    showToast("No free rooms currently available!");
+    return false;
+  }
+
+  let assignedRoom = free.find(r => r.id === selectedRoomId);
+  if (!assignedRoom) {
+    if (guestDefId === 'elena_bento') {
+      assignedRoom = free.find(r => [1, 2, 6].includes(r.id)) || free[0];
+    } else {
+      assignedRoom = free[0];
+    }
+  }
+
+  STATE.guestId++;
+  STATE.stats.totalGuests++;
+
+  const specialGuest = {
+    id: STATE.guestId,
+    isSpecial: true,
+    specialDefId: def.id,
+    type: 'special',
+    guestName: def.name,
+    guestOrigin: def.origin,
+    roomId: assignedRoom.id,
+    dur: def.dur,
+    daysLeft: def.dur,
+    sat: def.baseSat,
+    accommodationsMet: {},
+    storyStep: 1,
+    storyCompletedForDay: false,
+    arrivalDay: STATE.day,
+    active: true,
+  };
+
+  STATE.guests.push(specialGuest);
+  STATE.specialGuests.activeGuestId = specialGuest.id;
+  STATE.specialGuests.currentInquiry = null;
+
+  addLog(`🌟 VIP Guests ${def.name} checked into Room ${assignedRoom.id}!`, 'good');
+  anaSpeak(`Welcome, ${def.name}! We have prepared Room ${assignedRoom.id} with all our love. 🌿`);
+  showToast(`🌟 ${def.name} arrived at the Pousada!`);
+  saveGame();
+  return true;
+}
+
+function declineSpecialInquiry() {
+  if (STATE.specialGuests && STATE.specialGuests.currentInquiry) {
+    const defId = STATE.specialGuests.currentInquiry.id;
+    const def = (typeof SPECIAL_GUESTS_DEF !== 'undefined') ? SPECIAL_GUESTS_DEF[defId] : null;
+    STATE.specialGuests.currentInquiry = null;
+    addLog(`Ana sent a polite note to ${def ? def.name : 'the guest'}. They may contact us again later.`);
+    showToast("Inquiry politely deferred.");
+    saveGame();
+  }
+}
+
+function checkGuestAccommodations(guest) {
+  if (typeof SPECIAL_GUESTS_DEF === 'undefined') return [];
+  const def = SPECIAL_GUESTS_DEF[guest.specialDefId];
+  if (!def || !def.accommodations) return [];
+
+  return def.accommodations.map(acc => {
+    let isMet = false;
+    if (guest.accommodationsMet && guest.accommodationsMet[acc.id]) {
+      isMet = true;
+    } else if (typeof acc.check === 'function') {
+      isMet = !!acc.check(guest);
+    }
+    return {
+      ...acc,
+      isMet,
+    };
+  });
+}
+
+function fulfillAccommodation(guest, accId) {
+  if (typeof SPECIAL_GUESTS_DEF === 'undefined') return false;
+  const def = SPECIAL_GUESTS_DEF[guest.specialDefId];
+  if (!def) return false;
+  const acc = def.accommodations.find(a => a.id === accId);
+  if (!acc) return false;
+
+  if (acc.cost && STATE.bank < acc.cost) {
+    showToast(`Need ${fmtR(acc.cost)} to fulfill this accommodation!`);
+    return false;
+  }
+  if (acc.energy && STATE.ana.energy < acc.energy) {
+    showToast(`Ana is too tired (needs ${acc.energy} energy)!`);
+    return false;
+  }
+
+  if (acc.cost) STATE.bank -= acc.cost;
+  if (acc.energy) STATE.ana.energy = Math.max(0, STATE.ana.energy - acc.energy);
+
+  if (!guest.accommodationsMet) guest.accommodationsMet = {};
+  guest.accommodationsMet[accId] = true;
+  guest.sat = clamp(guest.sat + 15, 0, 100);
+  STATE.ana.trust = clamp(STATE.ana.trust + 5, 0, 100);
+
+  addLog(`✅ Accommodated ${def.name}: ${acc.label}`, 'good');
+  showToast(`Accommodated: ${acc.label} ✨`);
+  anaSpeak(`All sorted for ${def.name}! They were so touched by our hospitality. 🌿`);
+  saveGame();
+  return true;
+}
+
+function progressStoryChapter(guest, choiceIdx) {
+  if (typeof SPECIAL_GUESTS_DEF === 'undefined') return null;
+  const def = SPECIAL_GUESTS_DEF[guest.specialDefId];
+  if (!def) return null;
+  const chapter = def.storyChapters.find(c => c.step === guest.storyStep);
+  if (!chapter) return null;
+  const choice = chapter.anaChoices[choiceIdx];
+  if (!choice) return null;
+
+  if (choice.satDelta)   guest.sat = clamp(guest.sat + choice.satDelta, 0, 100);
+  if (choice.trustDelta) STATE.ana.trust = clamp(STATE.ana.trust + choice.trustDelta, 0, 100);
+  if (choice.anaMood)    STATE.ana.mood = clamp(STATE.ana.mood + choice.anaMood, 0, 100);
+  if (choice.anaEnergy)  STATE.ana.energy = clamp(STATE.ana.energy + choice.anaEnergy, 0, 100);
+  if (choice.anaStress)  STATE.ana.stress = clamp(STATE.ana.stress + choice.anaStress, 0, 100);
+
+  guest.storyCompletedForDay = true;
+  guest.storyStep++;
+
+  addLog(`📖 Story chapter shared with ${def.name}: "${chapter.title}"`, 'good');
+  anaSpeak(choice.text);
+  saveGame();
+
+  return {
+    chapter,
+    choice,
+    reaction: choice.reaction
+  };
+}
+
+function processSpecialGuestDeparture(guest) {
+  if (typeof SPECIAL_GUESTS_DEF === 'undefined') return null;
+  const def = SPECIAL_GUESTS_DEF[guest.specialDefId];
+  if (!def) return null;
+
+  const fare = def.farewell;
+  const isHappy = guest.sat >= 60;
+
+  const totalPay = (def.dailyPay * def.dur) + (isHappy ? fare.bonusCash : 100);
+  STATE.bank += totalPay;
+  STATE.weekRevenue += totalPay;
+  STATE.stats.totalRevenue += totalPay;
+
+  if (isHappy && fare.keepsake) {
+    if (!STATE.specialGuests.keepsakes) STATE.specialGuests.keepsakes = [];
+    if (!STATE.specialGuests.keepsakes.some(k => k.id === fare.keepsake.id)) {
+      STATE.specialGuests.keepsakes.push({
+        ...fare.keepsake,
+        unlockedDay: STATE.day,
+        guestName: def.name,
+      });
+    }
+  }
+  if (isHappy && fare.perk) {
+    if (!STATE.specialGuests.perks) STATE.specialGuests.perks = [];
+    if (!STATE.specialGuests.perks.some(p => p.id === fare.perk.id)) {
+      STATE.specialGuests.perks.push({
+        ...fare.perk,
+        unlockedDay: STATE.day,
+        guestName: def.name,
+      });
+    }
+  }
+
+  if (fare.review) {
+    const revId = STATE.reviews && STATE.reviews.length ? Math.max(...STATE.reviews.map(r => r.id)) + 1 : 201;
+    const newRev = {
+      id: revId,
+      guestName: fare.review.reviewer,
+      guestOrigin: fare.review.origin,
+      type: 'special',
+      stars: fare.review.stars,
+      title: fare.review.title,
+      text: fare.review.text,
+      tags: fare.review.tags,
+      day: STATE.day,
+      roomId: guest.roomId,
+      roomTypeName: STATE.rooms.find(r => r.id === guest.roomId)?.type || 'Standard Room',
+      sat: guest.sat,
+      categories: {
+        cleanliness: 5,
+        food: 5,
+        service: 5,
+        comfort: 5,
+        value: 5,
+      },
+      anaResponse: {
+        text: fare.review.anaResponseText,
+        day: STATE.day,
+        custom: false,
+      },
+      helpful: 8,
+      isSpecialStory: true,
+    };
+    if (!STATE.reviews) STATE.reviews = [];
+    STATE.reviews.unshift(newRev);
+  }
+
+  if (!STATE.specialGuests.completed) STATE.specialGuests.completed = [];
+  if (!STATE.specialGuests.completed.includes(def.id)) {
+    STATE.specialGuests.completed.push(def.id);
+  }
+  STATE.specialGuests.activeGuestId = null;
+  guest.active = false;
+
+  addLog(`💖 Memorable Departure: ${def.name} left with overflowing gratitude. Received ${fmtR(totalPay)}!`, 'good');
+  saveGame();
+
+  return {
+    guest,
+    def,
+    totalPay,
+    isHappy,
+    farewell: fare,
+    keepsake: fare.keepsake,
+    perk: fare.perk,
+    review: fare.review
+  };
 }

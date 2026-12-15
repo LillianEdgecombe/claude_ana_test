@@ -96,7 +96,9 @@ function showMorningEventModal() {
     const intro = document.createElement('div');
     intro.style.cssText = `background:var(--cream);border-radius:var(--r3);padding:var(--s5);margin-bottom:var(--s5);border:1.5px solid var(--sand);display:flex;gap:var(--s4);align-items:center;`;
     intro.innerHTML = `
-      <div style="font-size:3rem;">☕</div>
+      <div class="idle-ana-portrait" style="width:72px;height:72px;">
+        <img src="attached_assets/new/ana_coffee_1.png" alt="Ana with coffee" />
+      </div>
       <p style="font-family:var(--serif);font-size:.95rem;color:var(--sepia);line-height:1.5;margin:0;">"${ev.text}"</p>`;
     body.appendChild(intro);
 
@@ -119,6 +121,9 @@ function showMorningEventModal() {
         resolveMorningEvent(i);
         closeModal();
         renderAll();
+        if (STATE.activeChallenge) {
+          setTimeout(() => showChallengeModal(), 300);
+        }
       });
       opts.appendChild(btn);
     });

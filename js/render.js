@@ -7,6 +7,7 @@ function renderAll() {
   updateAnaSidebar();
   renderFinances();
   if (typeof updateAchievementBadge === 'function') updateAchievementBadge();
+  if (typeof updateReviewsBadge    === 'function') updateReviewsBadge();
   // Re-render whichever tab is active
   const active = document.querySelector('.vtab.active');
   if (active) renderTab(active.dataset.tab);
@@ -20,6 +21,7 @@ function renderTab(name) {
   if (name === 'pantry')   renderPantry();
   if (name === 'events')   renderEvents();
   if (name === 'purchase') renderPurchase();
+  if (name === 'reviews')  renderReviews();
 }
 
 let placementMode = null; // { type: 'room'|'facility', id, cost, def, footprint:{w,h} }
@@ -47,10 +49,18 @@ function updateHeader() {
   document.getElementById('hd-season').textContent = SEASONS[STATE.season % 4];
   document.getElementById('hd-weather').textContent = STATE.weather;
 
+  const elBal = document.getElementById('hd-val-balance');
+  if (elBal && typeof fmtR === 'function') elBal.textContent = fmtR(STATE.bank);
+  const elG = document.getElementById('hd-val-guests');
+  if (elG && typeof activeGuests === 'function') {
+    const act = activeGuests().length;
+    elG.textContent = `${act} Guest${act !== 1 ? 's' : ''}`;
+  }
+
   // Pantry alert badge on Pantry tab
   const pantryTab = document.querySelector('[data-tab=pantry]');
   if (pantryTab) {
-    pantryTab.textContent = anyPantryLow() ? '🥚 Pantry ⚠' : '🥚 Pantry';
+    pantryTab.textContent = anyPantryLow() ? '🍳 Pantry ⚠' : '🍳 Pantry';
     pantryTab.style.color = anyPantryLow() ? 'var(--danger)' : '';
   }
 }
@@ -65,21 +75,166 @@ function renderGuests() {
   }
   grid.innerHTML = '';
   guests.forEach(g => {
-    const def  = GT[g.type];
     const room = STATE.rooms.find(r => r.id === g.roomId);
     const roomDef = ROOM_TYPES[room?.type || 'standard'];
-    const hasReq = g.request && !g.request.resolved;
     const card = document.createElement('div');
+
+    /* ── SPECIAL VIP STORY GUEST CARD ── */
+    if (g.isSpecial) {
+      const def = (typeof SPECIAL_GUESTS_DEF !== 'undefined') ? SPECIAL_GUESTS_DEF[g.specialDefId] : null;
+      if (!def) return;
+
+      card.className = 'guest-card vip-guest-card';
+      const accommodations = (typeof checkGuestAccommodations === 'function') ? checkGuestAccommodations(g) : [];
+      const metCount = accommodations.filter(a => a.isMet).length;
+      const totalCount = accommodations.length;
+
+      let accHtml = '';
+      if (accommodations.length > 0) {
+        accHtml = `
+          <div class="vip-accommodations-box">
+            <div class="vip-acc-title">📋 Specific Accommodations (${metCount}/${totalCount} Met)</div>
+            <div class="vip-acc-list">
+              ${accommodations.map(acc => `
+                <div class="vip-acc-item ${acc.isMet ? 'met' : 'pending'}">
+                  <span class="acc-status">${acc.isMet ? '✅' : '⏳'}</span>
+                  <div class="acc-details">
+                    <span class="acc-name">${acc.label}</span>
+                    <span class="acc-note">${acc.desc}</span>
+                  </div>
+                  ${(!acc.isMet && acc.type === 'action') ? `
+                    <button class="vip-fulfill-btn" data-acc="${acc.id}">${acc.actionLabel}</button>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // Story chapter section
+      let storyHtml = '';
+      if (g.storyStep <= 3) {
+        const curChapter = def.storyChapters.find(c => c.step === g.storyStep);
+        if (!g.storyCompletedForDay && curChapter) {
+          storyHtml = `
+            <div class="vip-story-box">
+              <button class="vip-story-btn pulse-glow" id="btn-vip-story-${g.id}">
+                📖 Sit &amp; Chat — Chapter ${g.storyStep}: "${curChapter.title}" ✨
+              </button>
+            </div>
+          `;
+        } else {
+          storyHtml = `
+            <div class="vip-story-box">
+              <div class="vip-story-done">
+                ✨ Chapter ${g.storyStep - 1} shared today. Ana and ${def.name.split(' ')[0]} shared a touching conversation. Check back tomorrow morning for Chapter ${g.storyStep}!
+              </div>
+            </div>
+          `;
+        }
+      } else {
+        storyHtml = `
+          <div class="vip-story-box">
+            <div class="vip-story-done">
+              🌟 All 3 story chapters complete! A deep, lifelong bond has formed between Ana and ${def.name}.
+            </div>
+          </div>
+        `;
+      }
+
+      card.innerHTML = `
+        <div class="gc-header gc-vip-header">
+          <div class="gc-avatar gc-vip-avatar">${renderSpecialPortrait(def)}</div>
+          <div class="gc-info">
+            <div class="gc-vip-tag">⭐ VIP STORY GUEST</div>
+            <div class="gc-name">${def.name} <span class="gc-origin">· ${def.origin}</span></div>
+            <div class="gc-meta">
+              <span>🗓 ${g.daysLeft} day${g.daysLeft !== 1 ? 's' : ''} left</span>
+              <span>${roomDef.icon} Room ${g.roomId} (${roomDef.name})</span>
+              <span style="font-style:italic;">${def.title}</span>
+            </div>
+          </div>
+          <div class="gc-room gc-vip-room">VIP Suite</div>
+        </div>
+        <div class="gc-sat-row">
+          <span class="gc-sat-label">Comfort &amp; Joy</span>
+          <div class="gc-sat-bar">
+            <div class="gc-sat-fill" style="width:${g.sat}%;background:linear-gradient(90deg, var(--gold-folk), var(--emerald-skin))"></div>
+          </div>
+          <span class="gc-sat-val">${g.sat}%</span>
+        </div>
+        ${accHtml}
+        ${storyHtml}
+      `;
+
+      // Event listener for story button
+      const storyBtn = card.querySelector(`#btn-vip-story-${g.id}`);
+      if (storyBtn) {
+        storyBtn.addEventListener('click', () => {
+          openSpecialStoryModal(g.id);
+        });
+      }
+
+      // Event listeners for fulfill buttons
+      card.querySelectorAll('.vip-fulfill-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const accId = e.currentTarget.dataset.acc;
+          if (typeof fulfillAccommodation === 'function') {
+            if (fulfillAccommodation(g, accId)) {
+              renderAll();
+            }
+          }
+        });
+      });
+
+      const foot = document.createElement('div');
+      foot.className = 'gc-footer';
+      const chk = document.createElement('button');
+      chk.className = 'gcf-btn gcf-secondary';
+      chk.textContent = '💬 Check in';
+      chk.addEventListener('click', () => {
+        anaSpeak(`I just checked on ${def.name} in Room ${g.roomId}. They said: "Everything is so peaceful and beautiful here, Dona Ana. Thank you for your warm care." 🌿`);
+        addLog(`VIP check-in: Room ${g.roomId} (${def.name})`);
+      });
+
+      const svc = document.createElement('button');
+      svc.className = 'gcf-btn gcf-primary';
+      svc.textContent = '✨ Extra Hospitality';
+      svc.addEventListener('click', () => {
+        if (STATE.ana.energy < 10) {
+          showToast("Ana needs at least 10 energy for this!");
+          return;
+        }
+        STATE.ana.energy -= 8;
+        STATE.ana.trust = clamp(STATE.ana.trust + 5, 0, 100);
+        g.sat = clamp(g.sat + 10, 0, 100);
+        anaSpeak(`I spent a quiet moment tending to ${def.name}'s room and bringing fresh cold spring water. They smiled so brightly. 💛`);
+        showToast(`Extra hospitality shared with ${def.name}!`);
+        renderAll();
+      });
+
+      foot.appendChild(chk);
+      foot.appendChild(svc);
+      card.appendChild(foot);
+      grid.appendChild(card);
+      return;
+    }
+
+    /* ── REGULAR GUEST CARD ── */
+    const def  = GT[g.type];
+    const hasReq = g.request && !g.request.resolved;
     card.className = 'guest-card' + (hasReq ? ' has-request' : '');
 
     card.innerHTML = `
       <div class="gc-header">
         <div class="gc-avatar">${def.icon}</div>
         <div class="gc-info">
-          <div class="gc-name">${def.name}</div>
+          <div class="gc-name">${g.guestName || def.name} <span style="font-weight:400;font-size:0.75rem;color:var(--faded);">· ${g.guestOrigin || def.name}</span></div>
           <div class="gc-meta">
             <span>🗓 ${g.daysLeft} day${g.daysLeft !== 1 ? 's' : ''} left</span>
             <span>${roomDef.icon} ${roomDef.name}</span>
+            <span style="font-style:italic;">${def.name}</span>
           </div>
         </div>
         <div class="gc-room">Room ${g.roomId}</div>
@@ -157,19 +312,34 @@ function renderRooms() {
   STATE.rooms.forEach(room => {
     const g = STATE.guests.find(g => g.active && g.roomId === room.id);
     const roomDef = ROOM_TYPES[room.type];
+    const decor = (STATE.roomDecor && STATE.roomDecor[room.id]) || {};
+    const decorList = (typeof ROOM_DECOR_DEF !== 'undefined') ? ROOM_DECOR_DEF.filter(d => decor[d.id]) : [];
+    const totalDecorBonus = decorList.reduce((s, d) => s + d.satBonus, 0);
+
     const card = document.createElement('div');
     card.className = 'room-card ' + (g ? 'occupied' : 'vacant');
+
+    const decorBadges = decorList.map(d => `<span class="room-decor-badge" title="${d.name}: +${d.satBonus} sat">${d.icon}</span>`).join('');
+    const decorStrip = decorList.length
+      ? `<div class="room-decor-strip">${decorBadges}<span class="room-decor-bonus">+${totalDecorBonus} sat</span></div>`
+      : '';
+
     card.innerHTML = `
       <div class="room-type-badge">${roomDef.icon}</div>
       <div class="room-num">Room ${room.id}</div>
       <div class="room-type-name">${roomDef.name}</div>
       <div class="room-st ${g ? 'occ' : 'vac'}">${g ? 'Occupied' : 'Vacant'}</div>
-      <div class="room-gn">${g ? GT[g.type].icon + ' ' + GT[g.type].name : '—'}</div>`;
+      <div class="room-gn">${g ? GT[g.type].icon + ' ' + (g.guestName || GT[g.type].name) : '—'}</div>
+      ${decorStrip}`;
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'room-btn-row';
+
     if (!g) {
-      const btn = document.createElement('button');
-      btn.className = 'room-btn';
-      btn.textContent = '🧽 Deep clean (–R$30)';
-      btn.addEventListener('click', () => {
+      const cleanBtn = document.createElement('button');
+      cleanBtn.className = 'room-btn';
+      cleanBtn.textContent = '🧽 Deep clean (–R$30)';
+      cleanBtn.addEventListener('click', () => {
         if (STATE.bank < 30) { showToast('Not enough funds.'); return; }
         STATE.bank -= 30;
         STATE.facilities.clean = clamp(STATE.facilities.clean + 8, 0, 100);
@@ -177,16 +347,80 @@ function renderRooms() {
         showToast('Room sparkling!');
         renderAll();
       });
-      card.appendChild(btn);
+      btnRow.appendChild(cleanBtn);
     } else {
-      const btn = document.createElement('button');
-      btn.className = 'room-btn';
-      btn.textContent = `${g.sat}% happy`;
-      btn.style.color = satCol(g.sat);
-      btn.style.borderColor = satCol(g.sat);
-      card.appendChild(btn);
+      const satBtn = document.createElement('button');
+      satBtn.className = 'room-btn';
+      satBtn.textContent = `${g.sat}% happy`;
+      satBtn.style.color = satCol(g.sat);
+      satBtn.style.borderColor = satCol(g.sat);
+      btnRow.appendChild(satBtn);
     }
+
+    const decorBtn = document.createElement('button');
+    decorBtn.className = 'room-btn room-decor-btn';
+    decorBtn.innerHTML = '🛁 Decorate';
+    decorBtn.addEventListener('click', () => openDecorModal(room));
+    btnRow.appendChild(decorBtn);
+
+    card.appendChild(btnRow);
     grid.appendChild(card);
+  });
+}
+
+function openDecorModal(room) {
+  const decor = (STATE.roomDecor && STATE.roomDecor[room.id]) || {};
+  openModal(`🛁 Decorate Room ${room.id}`, body => {
+    const intro = document.createElement('div');
+    intro.className = 'decor-modal-intro';
+    intro.textContent = 'Add permanent touches that boost every future guest\'s satisfaction in this room.';
+    body.appendChild(intro);
+
+    const grid = document.createElement('div');
+    grid.className = 'decor-opt-grid';
+
+    if (typeof ROOM_DECOR_DEF !== 'undefined') {
+      ROOM_DECOR_DEF.forEach(def => {
+        const owned = !!decor[def.id];
+        const canAfford = STATE.bank >= def.cost;
+        const card = document.createElement('div');
+        card.className = 'decor-opt' + (owned ? ' decor-owned' : '') + (!canAfford && !owned ? ' decor-cant' : '');
+        const prefNames = def.preferredTypes.map(t => GT[t]?.name || t).join(', ');
+        card.innerHTML = `
+          <div class="decor-opt-icon">${def.icon}</div>
+          <div class="decor-opt-body">
+            <div class="decor-opt-name">${def.name}</div>
+            <div class="decor-opt-desc">${def.desc}</div>
+            <div class="decor-opt-stats">
+              <span class="decor-stat">+${def.satBonus} sat all guests</span>
+              <span class="decor-stat decor-stat-pref">+${def.satBonus + def.preferredBonus} sat (${prefNames})</span>
+            </div>
+          </div>
+          <div class="decor-opt-right">
+            <div class="decor-opt-cost">${owned ? 'Installed' : fmtR(def.cost)}</div>
+            <button class="decor-buy-btn ${owned ? 'done' : canAfford ? 'buy' : 'no'}" ${owned || !canAfford ? 'disabled' : ''}>
+              ${owned ? '✓ Added' : 'Add to room'}
+            </button>
+          </div>`;
+
+        if (!owned && canAfford) {
+          card.querySelector('.decor-buy-btn').addEventListener('click', () => {
+            if (STATE.bank < def.cost) { showToast('Not enough funds.'); return; }
+            STATE.bank -= def.cost;
+            if (!STATE.roomDecor) STATE.roomDecor = {};
+            if (!STATE.roomDecor[room.id]) STATE.roomDecor[room.id] = {};
+            STATE.roomDecor[room.id][def.id] = true;
+            addLog(`Room ${room.id} upgraded: ${def.name} ${def.icon}`, 'good');
+            showToast(`Added ${def.name} to Room ${room.id}! ✨`);
+            saveGame();
+            closeModal();
+            renderAll();
+          });
+        }
+        grid.appendChild(card);
+      });
+    }
+    body.appendChild(grid);
   });
 }
 
@@ -310,7 +544,7 @@ function renderMap() {
             if (placementMode.type === 'room') {
               const exp = ROOM_EXPANSIONS.find(e => e.id === placementMode.id);
               if (exp) {
-                const newId  = STATE.rooms.length + 1;
+                const newId  = Math.max(...STATE.rooms.map(r => r.id)) + 1;
                 const newRoom = { id: newId, type: exp.roomType, expansionId: exp.id, x, y };
                 STATE.rooms.push(newRoom);
                 STATE.map[key] = { type: 'room', id: newId };
@@ -374,6 +608,27 @@ function renderFinances() {
   setFac('fac-clean',    STATE.facilities.clean);
   setFac('fac-comfort',  STATE.facilities.comfort);
   setFac('fac-amenities',STATE.facilities.amenities);
+
+  // Render Keepsakes & Story Treasures
+  const kDisp = document.getElementById('keepsakes-display');
+  if (kDisp) {
+    const keepsakes = STATE.specialGuests?.keepsakes || [];
+    if (!keepsakes.length) {
+      kDisp.innerHTML = '<div style="font-size:0.82rem;font-style:italic;color:var(--faded);padding:var(--s2) 0;">No story keepsakes unlocked yet. Host special guests with care to earn unique mementos for the B&amp;B! 🌿</div>';
+    } else {
+      kDisp.innerHTML = keepsakes.map(k => `
+        <div class="keepsake-card">
+          <div class="ks-icon">${renderKeepsakeVisual(k)}</div>
+          <div class="ks-info">
+            <div class="ks-name">${k.name}</div>
+            <div class="ks-lore">Gifted by ${k.guestName || 'a special guest'} · Day ${k.unlockedDay || STATE.day}</div>
+            <div class="ks-desc">${k.desc}</div>
+            <div class="ks-perk">✨ <strong>Active Bonus:</strong> ${k.benefit}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
 }
 function setFac(id, v) {
   document.getElementById(id).style.width = v + '%';
@@ -587,6 +842,33 @@ function renderPurchase() {
     });
     rmGrid.appendChild(card);
   });
+
+  // Land Expansions
+  const landGrid = document.getElementById('land-grid');
+  if (landGrid) {
+    landGrid.innerHTML = '';
+    LAND_EXPANSIONS.forEach(lnd => {
+      const bought = STATE.landPurchases?.[lnd.id] || 0;
+      const maxed = bought >= lnd.maxPurchases;
+      const canBuy = !maxed && STATE.bank >= lnd.cost;
+      const card = document.createElement('div');
+      card.className = 'up-card' + (maxed ? ' owned' : '');
+      card.innerHTML = `
+        <div class="up-icon">${lnd.icon}</div>
+        <div class="up-name">${lnd.name}${maxed ? ' (Max)' : ''}</div>
+        <div class="up-desc">${lnd.desc}</div>
+        <div class="up-cost">${maxed ? 'Max Purchased' : fmtR(lnd.cost)}</div>
+        <div class="up-effect">Adds ${lnd.cols} columns to the map. Owned: ${bought}/${lnd.maxPurchases}</div>
+        <button class="up-btn ${maxed ? 'done' : canBuy ? 'buy' : 'no'}" ${maxed || !canBuy ? 'disabled' : ''}>
+          ${maxed ? 'Maxed Out' : canBuy ? 'Purchase Land' : "Can't afford yet"}
+        </button>`;
+      card.querySelector('button').addEventListener('click', () => {
+        purchaseLand(lnd.id);
+        renderAll();
+      });
+      landGrid.appendChild(card);
+    });
+  }
 }
 
 /* ── ANA ACTIVITY MODAL ──────────────────────────────── */
@@ -763,3 +1045,822 @@ function openAchievements() {
   });
 }
 
+/* ── REVIEWS SYSTEM ──────────────────────────────────── */
+let _reviewFilters = {
+  stars: 'all',
+  type: 'all',
+  query: ''
+};
+
+function renderReviews() {
+  const summaryEl = document.getElementById('reviews-summary');
+  const listEl    = document.getElementById('reviews-list');
+  const controlsEl = document.getElementById('reviews-controls');
+  if (!summaryEl || !listEl) return;
+
+  const reviews = STATE.reviews || [];
+
+  // ── Empty State ─────────────────────────────────────
+  if (!reviews.length) {
+    summaryEl.innerHTML = '';
+    if (controlsEl) controlsEl.style.display = 'none';
+    listEl.innerHTML = `
+      <div class="rv-empty">
+        <div class="rv-empty-icon">⭐</div>
+        <div class="rv-empty-title">Guestbook is Empty</div>
+        <div class="rv-empty-sub">Guests leave thoughtful, detailed reviews each time they check out. Check back after your guests complete their stay!</div>
+      </div>`;
+    updateReviewsBadge();
+    return;
+  }
+
+  if (controlsEl) controlsEl.style.display = 'flex';
+
+  // ── Calculate Summary Stats (1-5 Star Scale) ─────────
+  const total = reviews.length;
+  // Support both legacy 3-star and new 5-star reviews seamlessly
+  const avgStarsNum = reviews.reduce((sum, r) => sum + (r.stars || 3), 0) / total;
+  const avgStars = avgStarsNum.toFixed(1);
+
+  const starCounts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  reviews.forEach(r => {
+    const s = Math.min(5, Math.max(1, Math.round(r.stars || 3)));
+    starCounts[s] = (starCounts[s] || 0) + 1;
+  });
+
+  // Calculate Sub-Category Averages
+  let cleanTotal = 0, foodTotal = 0, serviceTotal = 0, comfortTotal = 0, valueTotal = 0;
+  reviews.forEach(r => {
+    const cats = r.categories || {};
+    cleanTotal   += cats.cleanliness || r.stars || 4;
+    foodTotal    += cats.food        || r.stars || 4;
+    serviceTotal += cats.service     || r.stars || 4;
+    comfortTotal += cats.comfort     || r.stars || 4;
+    valueTotal   += cats.value       || r.stars || 4;
+  });
+  const avgClean   = (cleanTotal / total).toFixed(1);
+  const avgFood    = (foodTotal / total).toFixed(1);
+  const avgService = (serviceTotal / total).toFixed(1);
+  const avgComfort = (comfortTotal / total).toFixed(1);
+  const avgValue   = (valueTotal / total).toFixed(1);
+
+  const avgColor = +avgStars >= 4.3 ? 'var(--leaf)' : +avgStars >= 3.5 ? 'var(--gold)' : 'var(--danger)';
+  const avgLabel = +avgStars >= 4.7 ? 'Exceptional Sanctuary' : +avgStars >= 4.2 ? 'Wonderful Stay' : +avgStars >= 3.5 ? 'Good with Potential' : 'Needs Polish';
+
+  // Render Summary Card
+  summaryEl.innerHTML = `
+    <div class="rv-summary-card">
+      <div class="rv-score-box">
+        <div class="rv-big-number" style="color:${avgColor}">
+          ${avgStars}
+        </div>
+        <div class="rv-stars-gold">
+          ${renderStarsHtml(Math.round(+avgStars), 5)}
+        </div>
+        <div class="rv-score-verdict" style="color:${avgColor}">${avgLabel}</div>
+        <div class="rv-review-counter">${total} verified guest review${total !== 1 ? 's' : ''}</div>
+      </div>
+
+      <div class="rv-breakdown-box">
+        <div class="rv-breakdown-title">Rating Distribution</div>
+        ${[5, 4, 3, 2, 1].map(st => {
+          const count = starCounts[st] || 0;
+          const pct = Math.round((count / total) * 100);
+          return `
+            <div class="rv-bar-row" data-star-filter="${st}" title="Click to filter by ${st} stars">
+              <span class="rv-bar-label">${st} ★</span>
+              <div class="rv-bar-track">
+                <div class="rv-bar-fill rv-fill-${st}" style="width:${pct}%"></div>
+              </div>
+              <span class="rv-bar-count">${count} <small>(${pct}%)</small></span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="rv-categories-box">
+        <div class="rv-breakdown-title">Experience Ratings</div>
+        <div class="rv-cat-item">
+          <span class="rv-cat-icon">🧼</span>
+          <span class="rv-cat-name">Cleanliness</span>
+          <div class="rv-cat-bar"><div class="rv-cat-fill" style="width:${Math.round(+avgClean / 5 * 100)}%"></div></div>
+          <span class="rv-cat-val">${avgClean}</span>
+        </div>
+        <div class="rv-cat-item">
+          <span class="rv-cat-icon">🍳</span>
+          <span class="rv-cat-name">Food &amp; Dining</span>
+          <div class="rv-cat-bar"><div class="rv-cat-fill" style="width:${Math.round(+avgFood / 5 * 100)}%"></div></div>
+          <span class="rv-cat-val">${avgFood}</span>
+        </div>
+        <div class="rv-cat-item">
+          <span class="rv-cat-icon">🌿</span>
+          <span class="rv-cat-name">Hospitality</span>
+          <div class="rv-cat-bar"><div class="rv-cat-fill" style="width:${Math.round(+avgService / 5 * 100)}%"></div></div>
+          <span class="rv-cat-val">${avgService}</span>
+        </div>
+        <div class="rv-cat-item">
+          <span class="rv-cat-icon">🛏</span>
+          <span class="rv-cat-name">Room Comfort</span>
+          <div class="rv-cat-bar"><div class="rv-cat-fill" style="width:${Math.round(+avgComfort / 5 * 100)}%"></div></div>
+          <span class="rv-cat-val">${avgComfort}</span>
+        </div>
+        <div class="rv-cat-item">
+          <span class="rv-cat-icon">💰</span>
+          <span class="rv-cat-name">Value</span>
+          <div class="rv-cat-bar"><div class="rv-cat-fill" style="width:${Math.round(+avgValue / 5 * 100)}%"></div></div>
+          <span class="rv-cat-val">${avgValue}</span>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Hook breakdown row click to filter
+  summaryEl.querySelectorAll('.rv-bar-row').forEach(row => {
+    row.addEventListener('click', () => {
+      const st = row.dataset.starFilter;
+      setStarFilter(st);
+    });
+  });
+
+  // Setup / bind controls if not already bound
+  bindReviewControls();
+
+  // Render Filtered Review List
+  renderFilteredReviewsList();
+
+  // Update tab badge
+  updateReviewsBadge();
+}
+
+function bindReviewControls() {
+  const starBtns = document.querySelectorAll('.rv-filter-btn');
+  starBtns.forEach(btn => {
+    btn.onclick = () => {
+      starBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      _reviewFilters.stars = btn.dataset.stars;
+      renderFilteredReviewsList();
+    };
+  });
+
+  const typeSelect = document.getElementById('rv-type-filter');
+  if (typeSelect) {
+    typeSelect.value = _reviewFilters.type || 'all';
+    typeSelect.onchange = () => {
+      _reviewFilters.type = typeSelect.value;
+      renderFilteredReviewsList();
+    };
+  }
+
+  const searchInput = document.getElementById('rv-search-input');
+  const clearBtn = document.getElementById('rv-search-clear');
+  if (searchInput) {
+    searchInput.value = _reviewFilters.query || '';
+    searchInput.oninput = () => {
+      _reviewFilters.query = searchInput.value.trim().toLowerCase();
+      if (clearBtn) clearBtn.style.display = _reviewFilters.query ? 'block' : 'none';
+      renderFilteredReviewsList();
+    };
+  }
+  if (clearBtn) {
+    clearBtn.onclick = () => {
+      if (searchInput) searchInput.value = '';
+      _reviewFilters.query = '';
+      clearBtn.style.display = 'none';
+      renderFilteredReviewsList();
+    };
+  }
+}
+
+function setStarFilter(st) {
+  _reviewFilters.stars = String(st);
+  document.querySelectorAll('.rv-filter-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.stars === String(st));
+  });
+  renderFilteredReviewsList();
+}
+
+function renderFilteredReviewsList() {
+  const listEl = document.getElementById('reviews-list');
+  if (!listEl) return;
+
+  const reviews = STATE.reviews || [];
+  let filtered = reviews.filter(r => {
+    // Star filter
+    if (_reviewFilters.stars !== 'all') {
+      if (_reviewFilters.stars === '1-2') {
+        if (r.stars > 2) return false;
+      } else if (String(r.stars) !== _reviewFilters.stars) {
+        return false;
+      }
+    }
+    // Type filter
+    if (_reviewFilters.type !== 'all') {
+      if (r.type !== _reviewFilters.type) return false;
+    }
+    // Search query
+    if (_reviewFilters.query) {
+      const q = _reviewFilters.query;
+      const titleMatch = (r.title || '').toLowerCase().includes(q);
+      const textMatch  = (r.text || '').toLowerCase().includes(q);
+      const nameMatch  = (r.guestName || '').toLowerCase().includes(q);
+      const tagMatch   = (r.tags || []).some(t => t.toLowerCase().includes(q));
+      const roomMatch  = `room ${r.roomId}`.includes(q) || (r.roomTypeName || '').toLowerCase().includes(q);
+      if (!titleMatch && !textMatch && !nameMatch && !tagMatch && !roomMatch) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = `
+      <div class="rv-empty-filter">
+        <div style="font-size:1.8rem;margin-bottom:var(--s2);">🔍</div>
+        <div style="font-family:var(--serif);font-weight:600;font-size:1rem;color:var(--sepia);">No reviews match your filters</div>
+        <div style="font-size:.82rem;color:var(--faded);margin-top:var(--s1);">Try clearing the search term or switching to "All Stars".</div>
+        <button class="gcf-btn gcf-secondary" style="margin-top:var(--s3);padding:var(--s2) var(--s4);font-size:.78rem;" onclick="resetReviewFilters()">Reset Filters</button>
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  filtered.forEach(r => {
+    const def = GT[r.type] || GT.budget;
+    const card = document.createElement('div');
+    card.className = `rv-card rv-card-${r.stars || 3}`;
+
+    const guestDisplayName = r.guestName || def.name;
+    const guestOrigin = r.guestOrigin ? ` · ${r.guestOrigin}` : '';
+    const roomLabel = `Room ${r.roomId}${r.roomTypeName ? ' (' + r.roomTypeName + ')' : ''}`;
+
+    const tagsHtml = (r.tags && r.tags.length)
+      ? `<div class="rv-tags">${r.tags.map(t => `<span class="rv-tag">${t}</span>`).join('')}</div>`
+      : '';
+
+    const categories = r.categories || {};
+    const miniScoresHtml = `
+      <div class="rv-mini-scores">
+        <span class="rv-mini-pill" title="Cleanliness">🧼 Clean ${categories.cleanliness || r.stars || 4}★</span>
+        <span class="rv-mini-pill" title="Food & Dining">🍳 Food ${categories.food || r.stars || 4}★</span>
+        <span class="rv-mini-pill" title="Service">🌿 Service ${categories.service || r.stars || 4}★</span>
+        <span class="rv-mini-pill" title="Comfort">🛏 Comfort ${categories.comfort || r.stars || 4}★</span>
+      </div>
+    `;
+
+    // Ana's response section
+    let responseHtml = '';
+    if (r.anaResponse && r.anaResponse.text) {
+      responseHtml = `
+        <div class="rv-ana-reply">
+          <div class="rv-reply-header">
+            <div class="rv-reply-avatar-wrapper">
+              <img src="attached_assets/new/ana_neutral_1.png" alt="Ana" class="rv-reply-avatar">
+            </div>
+            <div class="rv-reply-meta">
+              <span class="rv-reply-author">Ana (Owner &amp; Host)</span>
+              <span class="rv-reply-day">Day ${r.anaResponse.day || r.day}</span>
+              ${r.anaResponse.custom ? '<span class="rv-custom-badge">Personal reply</span>' : ''}
+            </div>
+            <button class="rv-reply-edit-btn" onclick="openReplyModal(${r.id})">✏️ Edit</button>
+          </div>
+          <div class="rv-reply-body">&ldquo;${r.anaResponse.text}&rdquo;</div>
+        </div>
+      `;
+    } else {
+      responseHtml = `
+        <div class="rv-no-reply">
+          <button class="rv-reply-action-btn" onclick="openReplyModal(${r.id})">
+            💬 Reply as Ana (+2 Trust)
+          </button>
+        </div>
+      `;
+    }
+
+    card.innerHTML = `
+      <div class="rv-card-header">
+        <div class="rv-avatar rv-avatar-${r.type}">${renderSpecialPortrait(def)}</div>
+        <div class="rv-meta">
+          <div class="rv-guest-name">
+            ${guestDisplayName}
+            <span class="rv-origin-tag">${guestOrigin}</span>
+          </div>
+          <div class="rv-stay-details">
+            <span>🗓 Day ${r.day}</span>
+            <span>📍 ${roomLabel}</span>
+            <span class="rv-verified">✓ Verified Stay</span>
+          </div>
+        </div>
+        <div class="rv-stars-wrapper">
+          <div class="rv-stars-gold">${renderStarsHtml(r.stars || 3, 5)}</div>
+          <span class="rv-score-badge">${(r.stars || 3).toFixed(1)} / 5.0</span>
+        </div>
+      </div>
+
+      ${r.title ? `<div class="rv-title">&ldquo;${r.title}&rdquo;</div>` : ''}
+
+      <div class="rv-text">${r.text}</div>
+
+      ${tagsHtml}
+
+      ${miniScoresHtml}
+
+      ${responseHtml}
+
+      <div class="rv-footer">
+        <div class="rv-footer-left">
+          <button class="rv-helpful-btn ${r._voted ? 'voted' : ''}" onclick="toggleHelpfulReview(${r.id})">
+            👍 Helpful <span class="rv-helpful-count">(${r.helpful || 0})</span>
+          </button>
+        </div>
+        <div class="rv-footer-right">
+          <span class="rv-sat-badge" style="background:${satCol(r.sat)}18;color:${satCol(r.sat)};border:1px solid ${satCol(r.sat)}40">
+            ${r.sat}% happy at departure
+          </span>
+        </div>
+      </div>
+    `;
+
+    listEl.appendChild(card);
+  });
+}
+
+function resetReviewFilters() {
+  _reviewFilters = { stars: 'all', type: 'all', query: '' };
+  const typeSelect = document.getElementById('rv-type-filter');
+  if (typeSelect) typeSelect.value = 'all';
+  const searchInput = document.getElementById('rv-search-input');
+  if (searchInput) searchInput.value = '';
+  document.querySelectorAll('.rv-filter-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.stars === 'all');
+  });
+  renderFilteredReviewsList();
+}
+
+function renderStarsHtml(count, max = 5) {
+  let s = '';
+  for (let i = 1; i <= max; i++) {
+    s += i <= count ? '★' : '☆';
+  }
+  return s;
+}
+
+function updateReviewsBadge() {
+  const btn = document.getElementById('reviews-tab-btn');
+  if (!btn) return;
+  const reviews = STATE.reviews || [];
+  if (!reviews.length) { btn.textContent = '⭐ Reviews'; return; }
+  const avg = (reviews.reduce((s, r) => s + (r.stars || 3), 0) / reviews.length).toFixed(1);
+  const color = +avg >= 4.2 ? 'var(--leaf)' : +avg >= 3.2 ? 'var(--gold)' : 'var(--danger)';
+  btn.innerHTML = `⭐ Reviews <span style="background:${color};color:#fff;border-radius:999px;padding:1px 7px;font-size:.72rem;font-weight:700;margin-left:4px">${avg}★</span>`;
+}
+
+/* ── REPLY MODAL ─────────────────────────────────────── */
+function openReplyModal(reviewId) {
+  const reviews = STATE.reviews || [];
+  const review = reviews.find(r => r.id === reviewId);
+  if (!review) return;
+
+  const def = GT[review.type] || GT.budget;
+  const guestName = review.guestName || def.name;
+
+  openModal(`💬 Reply to ${guestName}`, body => {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:var(--s4);';
+
+    // Quote preview
+    const preview = document.createElement('div');
+    preview.style.cssText = 'background:var(--parchment);padding:var(--s3) var(--s4);border-radius:var(--r2);border-left:3px solid var(--gold);font-size:.84rem;color:var(--sepia);';
+    preview.innerHTML = `
+      <div style="font-weight:700;margin-bottom:2px;">${renderStarsHtml(review.stars || 3, 5)} ${review.title ? '&ldquo;' + review.title + '&rdquo;' : ''}</div>
+      <div style="font-style:italic;line-height:1.5;">&ldquo;${review.text.length > 180 ? review.text.substring(0, 180) + '...' : review.text}&rdquo;</div>
+    `;
+    wrap.appendChild(preview);
+
+    // Quick templates title
+    const tmplTitle = document.createElement('div');
+    tmplTitle.style.cssText = 'font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faded);';
+    tmplTitle.textContent = 'Choose a thoughtful Ana response:';
+    wrap.appendChild(tmplTitle);
+
+    // Pre-composed response options based on review sentiment
+    let options = [];
+    if (review.stars >= 4) {
+      options = [
+        `Obrigada de coração, ${guestName}! Having you share our sanctuary brought so much light. You have a home here in the jungle anytime! 🌿 — Ana`,
+        `Muito obrigada, ${guestName}! I am thrilled that you felt the love we pour into every detail. Save room for more pão de queijo on your next visit! 💚 — Ana`,
+        `Reading your kind words made my whole day! Thank you for embracing our B&B with such warmth. Safe travels! ✨ — Ana`
+      ];
+    } else if (review.stars === 3) {
+      options = [
+        `Thank you for your honest feedback, ${guestName}. We truly appreciate your suggestions and are already working on refining our upkeep. Wishing you safe travels! ☕ — Ana`,
+        `Obrigada, ${guestName}. Every critique helps us grow. We are addressing these rough edges directly so our guests enjoy a seamless stay. Warm regards, — Ana`,
+        `We appreciate your stay and your candid thoughts, ${guestName}. We are taking notes and hope to welcome you back for a five-star experience! 🌿 — Ana`
+      ];
+    } else {
+      options = [
+        `Dear ${guestName}, I am deeply sorry that your stay fell short. This is not the standard we strive for at the B&B. We are already addressing these issues directly. Desculpe! 💛 — Ana`,
+        `Thank you for bringing these concerns to light, ${guestName}. I sincerely apologize for the frustration you experienced. We are taking immediate steps to rectify this. — Ana`,
+        `I am truly heartbroken to read this, ${guestName}. Please accept my personal apology. We take your words as an urgent wake-up call to do better. — Ana`
+      ];
+    }
+
+    const tmplList = document.createElement('div');
+    tmplList.style.cssText = 'display:flex;flex-direction:column;gap:var(--s2);';
+
+    const textInput = document.createElement('textarea');
+    textInput.className = 'rv-modal-textarea';
+    textInput.rows = 3;
+    textInput.value = review.anaResponse ? review.anaResponse.text : options[0];
+    textInput.placeholder = 'Or type your own personal reply...';
+
+    options.forEach((opt, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'rv-modal-opt-btn';
+      btn.innerHTML = `<span style="color:var(--leaf);font-weight:bold;">#${idx+1}</span> ${opt}`;
+      btn.onclick = () => {
+        textInput.value = opt;
+      };
+      tmplList.appendChild(btn);
+    });
+    wrap.appendChild(tmplList);
+
+    // Textarea label
+    const customLabel = document.createElement('div');
+    customLabel.style.cssText = 'font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faded);margin-top:var(--s2);';
+    customLabel.textContent = 'Custom Message (editable):';
+    wrap.appendChild(customLabel);
+    wrap.appendChild(textInput);
+
+    // Perks note
+    const perkNote = document.createElement('div');
+    perkNote.style.cssText = 'font-size:.75rem;color:var(--leaf);background:rgba(64,145,108,.1);padding:var(--s2) var(--s3);border-radius:var(--r1);border-left:3px solid var(--leaf);';
+    perkNote.innerHTML = `🌟 <strong>Host Benefit:</strong> Replying to guest reviews builds Ana's trust (+2 Trust) and elevates our local B&B reputation!`;
+    wrap.appendChild(perkNote);
+
+    // Action buttons
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:var(--s3);margin-top:var(--s3);';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'gcf-btn gcf-secondary';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = closeModal;
+
+    const sendBtn = document.createElement('button');
+    sendBtn.className = 'gcf-btn gcf-primary';
+    sendBtn.textContent = 'Post Response as Ana 🌿';
+    sendBtn.onclick = () => {
+      const val = textInput.value.trim();
+      if (!val) {
+        showToast('Please enter a response message.');
+        return;
+      }
+      replyToReview(review.id, val);
+      closeModal();
+    };
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(sendBtn);
+    wrap.appendChild(actions);
+
+    body.appendChild(wrap);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SPECIAL VIP STORYLINE GUESTS MODALS
+═══════════════════════════════════════════════════════════ */
+
+function showSpecialInquiryModal(targetDef) {
+  if (!targetDef || !targetDef.inquiryLetter) return;
+  const inq = targetDef.inquiryLetter;
+
+  openModal('✉️ Special Reservation Inquiry', body => {
+    const wrap = document.createElement('div');
+    wrap.className = 'inquiry-modal-wrap';
+
+    wrap.innerHTML = `
+      <div class="inquiry-stamp-row">
+        <div class="inquiry-stamp">
+          <span class="stamp-flag">🇧🇷</span>
+          <span class="stamp-text">CORREIOS DO BRASIL · VIA POSTAL</span>
+        </div>
+        <div class="inquiry-date">${inq.dateText || 'Express Courier'} · Day ${STATE.day}</div>
+      </div>
+      <div class="inquiry-meta">
+        <div class="inquiry-sender"><strong>From:</strong> ${inq.from} <span class="inquiry-origin">(${inq.origin})</span></div>
+        <div class="inquiry-subject"><strong>Subject:</strong> ${inq.subject}</div>
+      </div>
+      <div class="inquiry-letter-card">
+        ${inq.text.split('\n\n').map(p => `<p class="inquiry-letter-p">${p.replace(/\n/g, '<br>')}</p>`).join('')}
+      </div>
+      <div class="inquiry-requirements-card">
+        <div class="inq-req-title">📋 Requested Accommodations:</div>
+        <ul class="inq-req-list">
+          ${inq.requirementsSummary.map(r => `<li><span class="bullet">✦</span> ${r}</li>`).join('')}
+        </ul>
+        <div class="inq-stay-terms">
+          <span>🗓 Stay Length: <strong>${targetDef.dur} Days</strong></span>
+          <span>💰 Daily Rate: <strong>${fmtR(targetDef.dailyPay)} / night</strong></span>
+        </div>
+      </div>
+      <div class="inquiry-actions">
+        <button id="btn-inquiry-decline" class="gcf-btn gcf-secondary" style="padding:var(--s3) var(--s4);">Politely Decline (Maybe Later)</button>
+        <button id="btn-inquiry-accept" class="gcf-btn gcf-primary" style="padding:var(--s3) var(--s5);background:var(--red-dress);border-color:var(--gold-folk);">✦ Accept Reservation &amp; Prepare Room ✦</button>
+      </div>
+    `;
+
+    body.appendChild(wrap);
+
+    wrap.querySelector('#btn-inquiry-decline').addEventListener('click', () => {
+      declineSpecialInquiry();
+      closeModal();
+      renderAll();
+    });
+
+    wrap.querySelector('#btn-inquiry-accept').addEventListener('click', () => {
+      if (acceptSpecialInquiry(targetDef.id)) {
+        closeModal();
+        renderAll();
+      }
+    });
+  });
+}
+
+function openSpecialStoryModal(guestId) {
+  const guest = STATE.guests.find(g => g.id === guestId);
+  if (!guest || !guest.isSpecial) return;
+  const def = (typeof SPECIAL_GUESTS_DEF !== 'undefined') ? SPECIAL_GUESTS_DEF[guest.specialDefId] : null;
+  if (!def) return;
+  const chapter = def.storyChapters.find(c => c.step === guest.storyStep);
+  if (!chapter) return;
+
+  openModal(`📖 ${def.name} — Chapter ${chapter.step}: ${chapter.title}`, body => {
+    const wrap = document.createElement('div');
+    wrap.className = 'story-modal-wrap';
+
+    wrap.innerHTML = `
+      <div class="story-header-card">
+        <div class="story-avatar">${renderSpecialPortrait(def)}</div>
+        <div class="story-header-info">
+          <div class="story-vip-tag">⭐ STORY CHAPTER ${chapter.step} OF 3</div>
+          <div class="story-name">${def.name}</div>
+          <div class="story-chap-title">${chapter.title}</div>
+        </div>
+      </div>
+
+      <div class="story-scene-card">
+        <p class="story-intro-text">${chapter.intro}</p>
+        <div class="story-quote-box">
+          <div class="story-quote-author">${def.name.split(' ')[0]} says:</div>
+          <p class="story-quote-body">${chapter.guestQuote}</p>
+        </div>
+      </div>
+
+      <div class="story-prompt-label">How does Ana respond?</div>
+      <div class="story-choices-list" id="story-choices-container">
+        ${chapter.anaChoices.map((choice, i) => `
+          <button class="story-choice-card" data-idx="${i}">
+            <div class="sc-top">
+              <span class="sc-label">✦ ${choice.label}</span>
+              <span class="sc-effect">${choice.effect}</span>
+            </div>
+            <div class="sc-text">"${choice.text}"</div>
+          </button>
+        `).join('')}
+      </div>
+      <div id="story-outcome-container" style="display:none;"></div>
+    `;
+
+    body.appendChild(wrap);
+
+    wrap.querySelectorAll('.story-choice-card').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const idx = parseInt(e.currentTarget.dataset.idx, 10);
+        const result = progressStoryChapter(guest, idx);
+        if (!result) return;
+
+        // Hide choices, show outcome
+        wrap.querySelector('#story-choices-container').style.display = 'none';
+        const outcome = wrap.querySelector('#story-outcome-container');
+        outcome.style.display = 'block';
+        outcome.innerHTML = `
+          <div class="story-outcome-card">
+            <div class="soc-quote-box">
+              <div class="soc-author">Ana says:</div>
+              <p class="soc-text">"${result.choice.text}"</p>
+            </div>
+            <div class="soc-reaction-box">
+              <div class="soc-reaction-title">💛 Emotional Connection:</div>
+              <p class="soc-reaction-text">${result.reaction}</p>
+            </div>
+            <div class="soc-reward-pill">✨ ${result.choice.effect}</div>
+            <button class="gcf-btn gcf-primary" id="btn-story-continue" style="width:100%;padding:var(--s3);margin-top:var(--s4);background:var(--emerald-skin);font-size:0.85rem;">
+              ✦ Continue with Ana ✦
+            </button>
+          </div>
+        `;
+
+        outcome.querySelector('#btn-story-continue').addEventListener('click', () => {
+          closeModal();
+          renderAll();
+        });
+      });
+    });
+  });
+}
+
+function showSpecialGuestDepartureModal(depResult) {
+  if (!depResult) return;
+  const { def, farewell, totalPay, isHappy, keepsake, perk, review } = depResult;
+  const guestDef = def;
+
+  openModal(`💖 A Memorable Farewell: ${guestDef.name}`, body => {
+    const wrap = document.createElement('div');
+    wrap.className = 'departure-modal-wrap';
+
+    wrap.innerHTML = `
+      <div class="dep-hero-card">
+        <div class="dep-hero-icon">${renderSpecialPortrait(guestDef)}</div>
+        <div class="dep-hero-info">
+          <div class="dep-hero-tag">💖 FULFILLED JOURNEY</div>
+          <div class="dep-hero-name">${guestDef.name}</div>
+          <div class="dep-hero-sub">${guestDef.title} · ${guestDef.origin}</div>
+        </div>
+      </div>
+
+      <div class="dep-story-card">
+        <p class="dep-farewell-text">${farewell.text}</p>
+        <div class="dep-quote-box">
+          <p class="dep-quote-body">${farewell.quote}</p>
+        </div>
+      </div>
+
+      ${keepsake ? `
+        <div class="dep-keepsake-unlocked">
+          <div class="dku-header">🎁 Pousada Keepsake Unlocked!</div>
+          <div class="dku-body">
+            <div class="dku-icon">${renderKeepsakeVisual(keepsake)}</div>
+            <div class="dku-details">
+              <div class="dku-name">${keepsake.name}</div>
+              <div class="dku-desc">${keepsake.desc}</div>
+              <div class="dku-benefit">✨ <strong>Permanent Benefit:</strong> ${keepsake.benefit}</div>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      ${review ? `
+        <div class="dep-review-preview">
+          <div class="drp-header">⭐ Bespoke Review Posted to Board:</div>
+          <div class="drp-stars">${'⭐'.repeat(review.stars)}</div>
+          <div class="drp-title">"${review.title}"</div>
+          <div class="drp-text">${review.text}</div>
+        </div>
+      ` : ''}
+
+      <div class="dep-earnings-row">
+        <span>💰 Total Received (Stays + Generous Tip):</span>
+        <span class="dep-earnings-val">${fmtR(totalPay)}</span>
+      </div>
+
+      <button id="btn-dep-close" class="gcf-btn gcf-primary" style="width:100%;padding:var(--s3);margin-top:var(--s4);background:var(--red-dress);font-size:0.88rem;">
+        ✦ Farewell with Gratitude &amp; Blessings ✦
+      </button>
+    `;
+
+    body.appendChild(wrap);
+
+    wrap.querySelector('#btn-dep-close').addEventListener('click', () => {
+      closeModal();
+      showToast(`💖 Keepsake added to Pousada Treasures!`);
+      renderAll();
+    });
+  });
+}
+
+/* ── ANA IDLE CHECK-IN MODAL ─────────────────────────── */
+function showIdleCheckInModal() {
+  if (!ANA_IDLE_CHECKINS || !ANA_IDLE_CHECKINS.length) return;
+  let idx = rand(0, ANA_IDLE_CHECKINS.length - 1);
+  if (ANA_IDLE_CHECKINS.length > 1 && idx === _lastIdleIdx) {
+    idx = (idx + 1) % ANA_IDLE_CHECKINS.length;
+  }
+  _lastIdleIdx = idx;
+  const checkIn = ANA_IDLE_CHECKINS[idx];
+
+  openModal('🌿 Ana Checks In', body => {
+    const wrap = document.createElement('div');
+    wrap.className = 'idle-checkin-wrap';
+
+    const header = document.createElement('div');
+    header.className = 'idle-ana-header';
+    header.innerHTML = `
+      <div class="idle-ana-portrait">
+        <img src="${checkIn.sprite}" alt="Ana checking in" />
+      </div>
+      <div class="idle-ana-bubble">
+        <div class="idle-ana-tag">A quiet moment on the veranda</div>
+        <p class="idle-ana-greeting">"${checkIn.greeting(STATE)}"</p>
+      </div>
+    `;
+    wrap.appendChild(header);
+
+    const choicesDiv = document.createElement('div');
+    choicesDiv.className = 'idle-choices';
+
+    checkIn.choices.forEach(ch => {
+      const btn = document.createElement('button');
+      btn.className = 'reply-btn idle-choice-btn';
+      btn.textContent = ch.label;
+      btn.addEventListener('click', () => {
+        if (ch.openFullChat) {
+          closeModal();
+          openChat();
+          return;
+        }
+        if (ch.mood)   STATE.ana.mood   = clamp(STATE.ana.mood   + ch.mood,   0, 100);
+        if (ch.stress) STATE.ana.stress = clamp(STATE.ana.stress + ch.stress, 0, 100);
+        if (ch.trust)  STATE.ana.trust  = (STATE.ana.trust || 0) + ch.trust;
+
+        const replyText = ch.reply(STATE);
+        anaSpeak(replyText);
+        updateAnaSidebar();
+
+        choicesDiv.style.display = 'none';
+
+        const replyBox = document.createElement('div');
+        replyBox.className = 'idle-reply-box';
+        replyBox.innerHTML = `
+          <div class="idle-reply-quote">"${replyText}"</div>
+          <div class="idle-reply-note">Ana smiled and appreciated you checking in. 🌿</div>
+          <button id="btn-idle-done" class="gcf-btn gcf-primary" style="width:100%;margin-top:var(--s3);padding:var(--s2) var(--s3);">
+            Back to the Pousada 🌿
+          </button>
+        `;
+        wrap.appendChild(replyBox);
+        replyBox.querySelector('#btn-idle-done').addEventListener('click', closeModal);
+      });
+      choicesDiv.appendChild(btn);
+    });
+
+    wrap.appendChild(choicesDiv);
+    body.appendChild(wrap);
+  });
+}
+
+/* ── SPECIAL ARTWORK HELPERS (WITH EMOJI FALLBACK) ──── */
+function renderSpecialPortrait(def) {
+  if (!def) return '✨';
+  if (def.portrait) {
+    return `<img src="${def.portrait}" alt="${def.name || 'Guest'}" class="special-portrait-img" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex';"><span class="special-portrait-fallback" style="display:none">${def.icon || '✨'}</span>`;
+  }
+  return def.icon || '✨';
+}
+
+function renderKeepsakeVisual(k) {
+  if (!k) return '🎁';
+  if (k.keepsakeImg) {
+    return `<img src="${k.keepsakeImg}" alt="${k.name || 'Keepsake'}" class="keepsake-art-img" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex';"><span class="keepsake-art-fallback" style="display:none">${k.icon || '🎁'}</span>`;
+  }
+  return k.icon || '🎁';
+}
+
+/* ── NEW GAME WELCOME MODAL ──────────────────────────── */
+function showNewGameWelcomeModal() {
+  openModal('🌿 Bem-vindo to Ana\'s B&B!', body => {
+    const wrap = document.createElement('div');
+    wrap.className = 'welcome-modal-wrap';
+    wrap.innerHTML = `
+      <div class="welcome-logo-banner">
+        <img src="attached_assets/anas_bb_logo.png" alt="Ana's B&amp;B" class="welcome-logo-img" />
+      </div>
+
+      <div class="welcome-ana-card">
+        <div class="welcome-ana-portrait">
+          <img src="attached_assets/new/ana_happy_1.png" alt="Ana smiling warmly" />
+        </div>
+        <div class="welcome-ana-speech">
+          <div class="idle-ana-tag">A Warm Welcome from Ana</div>
+          <p class="welcome-ana-text">
+            "Oi, querida! I'm so glad you're finally here! With my husband away handling supplies and errands in town so often, keeping our little rainforest pousada running takes more than just one pair of hands."
+          </p>
+          <p class="welcome-ana-text" style="margin-top:var(--s2);">
+            "You're here to help me and my husband manage the B&amp;B — welcoming guests from all over Brazil and beyond, keeping our rooms cosy and spotless, cooking fresh pão de queijo and regional dishes, and keeping an eye on our treasury and garden. Take a breath, look around, and let's make this place shine together!"
+          </p>
+        </div>
+      </div>
+
+      <button id="btn-welcome-start" class="gcf-btn gcf-primary" style="width:100%;padding:var(--s3);background:var(--emerald-skin);font-size:0.92rem;">
+        ✦ Let's Manage the B&amp;B Together! 🌿 ✦
+      </button>
+    `;
+    body.appendChild(wrap);
+
+    wrap.querySelector('#btn-welcome-start').addEventListener('click', () => {
+      closeModal();
+      anaSpeak('Welcome aboard! Our first two guests have already arrived — let\'s take good care of them! 🌿');
+    });
+  });
+}

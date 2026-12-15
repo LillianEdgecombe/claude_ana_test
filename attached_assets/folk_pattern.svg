@@ -1,0 +1,31 @@
+<svg width='80' height='24' viewBox='0 0 80 24' xmlns='http://www.w3.org/2000/svg'>
+  <rect width='80' height='24' fill='#9c242a'/>
+  <!-- Folk border top and bottom -->
+  <line x1='0' y1='2' x2='80' y2='2' stroke='#f6ba36' stroke-width='1.5'/>
+  <line x1='0' y1='22' x2='80' y2='22' stroke='#f6ba36' stroke-width='1.5'/>
+  <!-- Repeating diamond motifs -->
+  <g fill='#f6ba36'>
+    <!-- Diamond 1 -->
+    <polygon points='20,5 28,12 20,19 12,12'/>
+    <rect x='17' y='9' width='6' height='6' fill='#9c242a'/>
+    <circle cx='20' cy='12' r='1.5' fill='#f6ba36'/>
+    <!-- Solar rays around Diamond 1 -->
+    <line x1='7' y1='12' x2='9' y2='12' stroke='#f6ba36' stroke-width='1.5'/>
+    <line x1='31' y1='12' x2='33' y2='12' stroke='#f6ba36' stroke-width='1.5'/>
+    <line x1='20' y1='4' x2='20' y2='3' stroke='#f6ba36' stroke-width='1.5'/>
+    <line x1='20' y1='20' x2='20' y2='21' stroke='#f6ba36' stroke-width='1.5'/>
+    <!-- Diamond 2 -->
+    <polygon points='60,5 68,12 60,19 52,12'/>
+    <rect x='57' y='9' width='6' height='6' fill='#9c242a'/>
+    <circle cx='60' cy='12' r='1.5' fill='#f6ba36'/>
+    <!-- Solar rays around Diamond 2 -->
+    <line x1='47' y1='12' x2='49' y2='12' stroke='#f6ba36' stroke-width='1.5'/>
+    <line x1='71' y1='12' x2='73' y2='12' stroke='#f6ba36' stroke-width='1.5'/>
+    <line x1='60' y1='4' x2='60' y2='3' stroke='#f6ba36' stroke-width='1.5'/>
+    <line x1='60' y1='20' x2='60' y2='21' stroke='#f6ba36' stroke-width='1.5'/>
+    <!-- Intermediate chevrons -->
+    <polygon points='40,7 44,12 40,17 36,12'/>
+    <polygon points='0,7 4,12 0,17'/>
+    <polygon points='80,7 76,12 80,17'/>
+  </g>
+</svg>

@@ -6,7 +6,7 @@ const STATE = {
   day: 1,
   season: 0,
   weather: '☀️ Sunny',
-  bank: 6000,
+  bank: 3000,
   weekRevenue: 0,
   dailyExpenses: 40,
   reputation: 3.0,
@@ -35,6 +35,14 @@ const STATE = {
   staff: { cleaner: false, cook: false, guide: false },
   kitchenInventory: { pao_de_queijo: 0, feijoada: 0, caipirinha: 0, brigadeiro: 0 },
   achievements: [],
+  reviews: (typeof INITIAL_REVIEWS !== 'undefined') ? JSON.parse(JSON.stringify(INITIAL_REVIEWS)) : [],
+  specialGuests: {
+    currentInquiry: null,   // { id, dayReceived, status: 'pending' }
+    activeGuestId: null,    // ID of active special guest in STATE.guests
+    completed: [],          // array of completed defIds
+    keepsakes: [],          // array of unlocked keepsake objects
+    perks: [],              // array of unlocked perk objects
+  },
   stats: {
     totalGuests: 0,
     totalRevenue: 0,
@@ -185,9 +193,21 @@ function loadGame() {
         }
       });
       // Backward-compat defaults for new fields
-      if (!STATE.mapCols)      STATE.mapCols = 6;
-      if (!STATE.mapRows)      STATE.mapRows = 5;
-      if (!STATE.landPurchases) STATE.landPurchases = {};
+      if (!STATE.mapCols)       STATE.mapCols = 6;
+      if (!STATE.mapRows)       STATE.mapRows = 5;
+      if (!STATE.reviews || STATE.reviews.length === 0) {
+        STATE.reviews = (typeof INITIAL_REVIEWS !== 'undefined') ? JSON.parse(JSON.stringify(INITIAL_REVIEWS)) : [];
+      }
+      if (!STATE.roomDecor)     STATE.roomDecor = {};
+      if (!STATE.specialGuests) {
+        STATE.specialGuests = {
+          currentInquiry: null,
+          activeGuestId: null,
+          completed: [],
+          keepsakes: [],
+          perks: [],
+        };
+      }
       initMap(); // Ensure map is initialized even on old saves
       return true;
     }
@@ -195,6 +215,20 @@ function loadGame() {
     console.error("Failed to load game:", e);
   }
   return false;
+}
+
+function hasPerk(perkId) {
+  if (!STATE.specialGuests || !STATE.specialGuests.perks) return false;
+  return STATE.specialGuests.perks.some(p => p.id === perkId);
+}
+
+function hasKeepsake(keepsakeId) {
+  if (!STATE.specialGuests || !STATE.specialGuests.keepsakes) return false;
+  return STATE.specialGuests.keepsakes.some(k => k.id === keepsakeId);
+}
+
+function getSpecialGuestDef(defId) {
+  return (typeof SPECIAL_GUESTS_DEF !== 'undefined') ? SPECIAL_GUESTS_DEF[defId] : null;
 }
 
 function resetGame() {

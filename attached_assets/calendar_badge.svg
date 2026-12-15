@@ -1,0 +1,28 @@
+<svg width='36' height='44' viewBox='0 0 36 44' xmlns='http://www.w3.org/2000/svg'>
+  <!-- Nail and string -->
+  <line x1='18' y1='2' x2='10' y2='7' stroke='#482a17' stroke-width='1.5'/>
+  <line x1='18' y1='2' x2='26' y2='7' stroke='#482a17' stroke-width='1.5'/>
+  <circle cx='18' cy='2' r='2' fill='#27170c'/>
+  <!-- Calendar paper -->
+  <rect x='2' y='7' width='32' height='35' rx='3' fill='#fffcf5' stroke='#27170c' stroke-width='1.5'/>
+  <!-- Top green Brazilian banner -->
+  <path d='M2 9 Q2 7 5 7 L31 7 Q34 7 34 9 L34 20 L2 20 Z' fill='#1b6338'/>
+  <!-- Yellow diamond in banner -->
+  <polygon points='18,9 29,13.5 18,18 7,13.5' fill='#f6ba36'/>
+  <!-- Green leaf / crest in center -->
+  <ellipse cx='18' cy='13.5' rx='3' ry='2' fill='#1b6338'/>
+  <!-- Calendar grid dots -->
+  <line x1='6' y1='24' x2='30' y2='24' stroke='#d9c9a8' stroke-width='1'/>
+  <circle cx='9' cy='28' r='1.5' fill='#684d39'/>
+  <circle cx='15' cy='28' r='1.5' fill='#684d39'/>
+  <circle cx='21' cy='28' r='1.5' fill='#684d39'/>
+  <circle cx='27' cy='28' r='1.5' fill='#684d39'/>
+  <circle cx='9' cy='34' r='1.5' fill='#684d39'/>
+  <circle cx='15' cy='34' r='1.5' fill='#684d39'/>
+  <circle cx='21' cy='34' r='1.5' fill='#9c242a'/>
+  <circle cx='27' cy='34' r='1.5' fill='#684d39'/>
+  <circle cx='9' cy='39' r='1.5' fill='#684d39'/>
+  <circle cx='15' cy='39' r='1.5' fill='#684d39'/>
+  <circle cx='21' cy='39' r='1.5' fill='#684d39'/>
+  <circle cx='27' cy='39' r='1.5' fill='#684d39'/>
+</svg>
